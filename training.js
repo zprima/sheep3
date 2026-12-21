@@ -21,10 +21,11 @@
     Object.assign(w.dog, { x: 0, y: 12.4, heading: -Math.PI / 2, still: 9, crouch: 1 });
     w.mind = {
       mode: 'down',                   // down | flank | bring
-      dir: 1, radius: WORK, grace: 0, head: 0, behind: 0, asked: 0, startled: 0,
+      dir: 1, radius: WORK, grace: 0, head: 0, behind: 0, asked: 0, startled: 0, loose: 0,
     };
     w.lesson = { step: 0, progress: 0, lastDir: 0, moved: 0, gate: 0, cracked: false, cornered: false };
     w.whip = { out: false, crackAt: -9 };    // neutral at the side unless held out
+    w.advice = { text: '', next: '', since: 0, at: -9, step: -1 };
     w.said = null;                    // { word, by, at, ok }
     w.zone = read(w);
     return w;
@@ -97,9 +98,9 @@
       w.said.word = 'He was lying down!'; w.said.ok = false;
       return;
     }
-    m.asked = 0; m.startled = 0.9;
-    m.radius = z.part === 'shoulder' ? WORK : Math.min(WORK, Math.max(m.radius, z.dogOut) + 2);
-    m.grace = Math.max(m.grace, 1.4);
+    m.asked = 0; m.startled = 2.2; m.loose = 0;             // a pause to get back to his shoulder
+    m.radius = z.part === 'shoulder' ? WORK : Math.min(WORK, Math.max(m.radius, z.dogOut) + 3);
+    m.grace = Math.max(m.grace, 2.4);
     if (z.part === 'shoulder' && z.dogOut < PRESSURE + 0.8) w.lesson.cracked = true;
   }
 
@@ -130,18 +131,20 @@
     let speed = 5.4;
     m.behind = z.part === 'behind' ? m.behind + dt : 0;
     if (z.part === 'shoulder') {
+      m.loose = 0;
       // In the whip lesson he leans in on you, and standing right is not quite enough.
       const leaning = LESSONS[w.lesson.step].leans && !w.lesson.cracked;
       m.radius = leaning ? Math.max(5.2, m.radius - 1.2 * dt) : Math.min(WORK, m.radius + 2 * dt);
       m.head = 0;
     } else if (z.part === 'head') {
-      m.head += dt; speed = 3;
-      if (m.head > 0.75) {                                  // blocked and not told to stop: turns back
+      m.head += dt; speed = m.head < 0.4 ? 3 : 1;            // blocked: he hesitates, waiting to be told
+      if (m.head > 1.8) {                                   // not told to stop: turns back
         m.dir = -m.dir; m.head = 0; m.grace = 1.6;
       }
     } else if (z.part === 'back') {
-      m.head = 0;
-      if (!m.grace) m.radius = Math.max(2.4, m.radius - 2.8 * dt);
+      // He drifts in gently at first, and faster the longer he is let.
+      m.head = 0; m.loose += dt;
+      if (!m.grace) m.radius = Math.max(2.4, m.radius - clamp(m.loose / 3, 0.3) * 2.8 * dt);
     } else if (z.part === 'none') {
       m.radius = Math.max(4, m.radius - 0.6 * dt);
     }
@@ -154,7 +157,7 @@
     }
     speed += 2.2 * clamp((PRESSURE - z.dogOut) / 3);        // the tighter, the hotter
     speed = Math.min(speed, 1.6 * Math.max(z.dogOut, 2.6));  // but small circles are slow ones
-    if (m.startled) speed *= 0.6;
+    if (m.startled) speed = Math.min(speed, 0.45 * Math.max(z.dogOut, 5));  // easy to catch up with
     let a = z.dogAt + m.dir * clamp(3 / Math.max(z.dogOut, 1), 0.3, 0.8);
     // Momentum swings him wide on a small circle, so there he steers inside it.
     const swing = m.radius < PRESSURE ? clamp(z.dogOut - m.radius, 0, 1.6) : 0;
@@ -186,8 +189,9 @@
 
   function moveHandler(w, input, dt) {
     const h = w.handler, len = Math.hypot(input.x, input.y), k = Math.min(1, 9 * dt);
-    h.vx += ((len ? (input.x / len) * WALK : 0) - h.vx) * k;
-    h.vy += ((len ? (input.y / len) * WALK : 0) - h.vy) * k;
+    const pace = WALK / Math.max(1, len);                   // a stick pushed halfway walks slower
+    h.vx += (input.x * pace - h.vx) * k;
+    h.vy += (input.y * pace - h.vy) * k;
     h.x += h.vx * dt; h.y += h.vy * dt;
     h.speed = Math.hypot(h.vx, h.vy);
     h.gait += h.speed * dt * 4;
@@ -219,7 +223,7 @@
         shoulder: w.zone.dogOut < PRESSURE ? 'Good, stay there. Your shoulder pressure is pushing him back out.'
           : 'Good. Keep walking round with him, between him and the sheep.',
         head: 'Too far ahead: that stops or turns him. Let him catch up.',
-        back: w.zone.dogOut < 5 ? 'He is in tight. Crack the whip (W) to check him, then get to his shoulder.'
+        back: w.zone.dogOut < 5 ? 'He is in tight. Crack the whip to check him, then get to his shoulder.'
           : 'You are behind him, so he is cutting in. Hurry up to his shoulder.',
         behind: 'The sheep are between you. Get back on the dog’s side.',
         none: 'Step out of the sheep, towards the dog.',
@@ -234,7 +238,7 @@
           : w.zone.part === 'back' && w.zone.dogOut < 5 ? LESSONS[1].hint(w)
           : w.zone.part !== 'shoulder' ? 'He is getting tight. Be at his shoulder before you crack the whip.'
             : w.zone.dogOut > PRESSURE + 0.5 ? 'He has started leaning in. Stay at his shoulder and watch the inner ring.'
-              : 'Too tight. Crack the whip now: press W.'),
+              : 'Too tight. Crack the whip now.'),
       done: (w) => w.lesson.cracked && w.zone.dogOut > 8,
     },
     {
@@ -269,7 +273,7 @@
       title: 'Figure of eight',
       hint: (w) => (w.mind.mode === 'bring' && w.zone.out > 4 ? 'Wait for the sheep, let him bring them up to you.'
         : w.mind.mode === 'bring' ? 'Back along the dots. He swings side to side to keep the sheep coming to you.'
-        : w.mind.mode === 'down' ? (w.zone.part === 'behind' ? 'Say “Walk up”.' : 'Go behind the sheep again.')
+        : w.mind.mode === 'down' ? (w.zone.part === 'behind' ? 'Say “Walk up”.' : 'Walk round behind the sheep, so they are between you.')
           : 'You stepped between them. Get behind the sheep and he will bring them.'),
       progress: (w) => w.lesson.gate / GATES.length,
       done: (w) => w.lesson.gate >= GATES.length,
@@ -279,7 +283,7 @@
       hint: (w) => (w.mind.mode === 'bring' && !w.whip.out ? 'He did well. Lie him down.' : lieFirst(w)),
       done: (w) => w.mind.mode === 'down',
     },
-    { title: 'Free practice', hint: () => 'That is a full session. Keep working him, or press R for a new session.' },
+    { title: 'Free practice', hint: () => 'That is a full session. Keep working him, or start a new session.' },
   ];
 
   function teach(w, before, dt) {
@@ -326,6 +330,17 @@
     Sim.step(w, think(w, dt), dt);
     w.zone = read(w);
     teach(w, before, dt);
+    advise(w);
+  }
+
+  // The hint on show. It stays long enough to read, and ignores a moment's change of mind.
+  function advise(w) {
+    const a = w.advice, now = LESSONS[w.lesson.step].hint(w);
+    if (now !== a.next) { a.next = now; a.since = w.time; }
+    const read = w.time - a.at > 1.8 && w.time - a.since > 0.3;
+    if (a.step !== w.lesson.step || (a.next !== a.text && read)) {
+      a.step = w.lesson.step; a.text = a.next; a.at = w.time;
+    }
   }
 
   globalThis.Training = { create, step, goTo, word, LESSONS, GATES, PRESSURE, WORK, SHOULDER, WHIP_REACH, REACH, DEG };

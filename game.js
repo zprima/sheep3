@@ -12,9 +12,11 @@
   const LIFT = 0.45;        // screen metres "up" per metre of height
 
   let scale = 30, ox = 0, oy = 0, dpr = 1;
+  let bold = 1;             // guide lines get thicker as the pen gets smaller
   let world = T.create();
-  let guides = true, saying = false;
-  const jump = (step) => { T.goTo(world, step); eye = null; };
+  let guides = true, saying = false, touch = false;
+  const jump = (step) => { T.goTo(world, step); eye = null; el('menu').hidden = true; };
+  const again = () => jump(world.lesson.step === T.LESSONS.length - 1 ? 0 : world.lesson.step);
   const dust = [];
 
   // ---------- input ----------
@@ -25,27 +27,112 @@
   let whipKey = false;
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!e.repeat && e.key >= '1' && e.key <= String(T.LESSONS.length)) return jump(e.key - 1);
+    if (!el('menu').hidden) { if (e.key === 'Escape') el('menu').hidden = true; return; }     // its buttons need the keys
     if (e.key === ' ') { e.preventDefault(); if (!e.repeat) saying = true; return; }
     if (e.key.toLowerCase() === 'w') { whipKey = true; pressedAt.w = pressedAt.w && e.repeat ? pressedAt.w : performance.now(); return; }
     if (!e.repeat && e.key.toLowerCase() === 'g') guides = !guides;
-    if (!e.repeat && e.key.toLowerCase() === 'r') {                   // this lesson again; after the last, a new session
-      jump(world.lesson.step === T.LESSONS.length - 1 ? 0 : world.lesson.step);
-    }
+    if (!e.repeat && e.key.toLowerCase() === 'r') again();          // after the last lesson, a new session
     if (!e.repeat && e.key.toLowerCase() === 'n') jump(world.lesson.step + 1);
     if (!e.repeat && e.key.toLowerCase() === 'b') jump(world.lesson.step - 1);
     if (!ARROWS.includes(e.key)) return;
-    e.preventDefault();
+    e.preventDefault(); setTouch(false);
     if (!e.repeat) pressedAt[e.key] = performance.now();
     held.add(e.key);
   });
   addEventListener('keyup', (e) => { held.delete(e.key); if (e.key.toLowerCase() === 'w') whipKey = false; });
-  addEventListener('blur', () => { held.clear(); whipKey = false; });
+  addEventListener('blur', () => { held.clear(); whipKey = false; letGo(); });
   const down = (key) => held.has(key) || performance.now() - pressedAt[key] < MIN_TAP;
   const readInput = () => ({
-    x: down('ArrowRight') - down('ArrowLeft'),
-    y: down('ArrowDown') - down('ArrowUp'),
+    x: clamp(down('ArrowRight') - down('ArrowLeft') + stick.x, -1, 1),
+    y: clamp(down('ArrowDown') - down('ArrowUp') + stick.y, -1, 1),
     whip: whipKey || performance.now() - pressedAt.w < MIN_TAP,
   });
+
+  // ---------- touch ----------
+  // Drag anywhere on the pen to walk: the stick appears under the thumb and follows it.
+  const REACH = 44, DEAD = 0.18;
+  const stick = { id: null, x: 0, y: 0, cx: 0, cy: 0 };
+  function setTouch(on) {
+    if (on === touch) return;
+    touch = on;
+    resize();
+  }
+  function showStick() {
+    const s = el('stick'), on = stick.id !== null;
+    s.className = on ? 'on' : '';
+    s.style.cssText = on ? `left:${stick.cx - 52}px;top:${stick.cy - 52}px;bottom:auto` : '';
+    s.firstElementChild.style.transform = on ? `translate(${stick.x * REACH}px,${stick.y * REACH}px)` : '';
+  }
+  function letGo() {
+    Object.assign(stick, { id: null, x: 0, y: 0 });
+    el('whip').classList.remove('down');
+    showStick();
+  }
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    e.preventDefault(); setTouch(true);
+    if (stick.id !== null) return;
+    canvas.setPointerCapture(e.pointerId);
+    Object.assign(stick, { id: e.pointerId, x: 0, y: 0, cx: e.clientX, cy: e.clientY });
+    showStick();
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== stick.id) return;
+    let dx = e.clientX - stick.cx, dy = e.clientY - stick.cy;
+    const far = Math.hypot(dx, dy), over = Math.max(0, far - REACH) / (far || 1);
+    stick.cx += dx * over; stick.cy += dy * over;           // the stick trails a thumb that goes past it
+    dx = (e.clientX - stick.cx) / REACH; dy = (e.clientY - stick.cy) / REACH;
+    const still = Math.hypot(dx, dy) < DEAD;
+    stick.x = still ? 0 : dx; stick.y = still ? 0 : dy;
+    showStick();
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    canvas.addEventListener(type, (e) => {
+      if (e.pointerId !== stick.id) return;
+      Object.assign(stick, { id: null, x: 0, y: 0 });
+      showStick();
+    });
+  }
+  // Buttons act on touch, not on release. A click with no pointer is a keyboard or screen reader.
+  function button(b, press, release = () => {}) {
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('down'); press(); });
+    for (const type of ['pointerup', 'pointercancel']) {
+      b.addEventListener(type, () => { b.classList.remove('down'); release(); });
+    }
+    b.addEventListener('click', (e) => { if (e.detail === 0) { press(); release(); } });
+  }
+  button(el('speak'), () => { saying = true; });
+  button(el('whip'), () => { whipKey = true; pressedAt.w = performance.now(); }, () => { whipKey = false; });
+
+  // The menu pauses the game, so the dog does not run on while you read.
+  const menu = el('menu');
+  T.LESSONS.forEach((L, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.step = i;
+    b.textContent = i < T.LESSONS.length - 1 ? `${i + 1}. ${L.title}` : L.title;
+    menu.firstElementChild.append(b);
+  });
+  el('more').addEventListener('click', () => {
+    menu.querySelector('[data-do=guides]').textContent = guides ? 'Hide guide lines' : 'Show guide lines';
+    menu.querySelectorAll('[data-step]').forEach((b, i) => {
+      if (i === world.lesson.step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+    });
+    letGo(); held.clear(); whipKey = false; menu.hidden = false;
+    menu.querySelector('[data-do=resume]').focus({ preventScroll: true });
+  });
+  menu.addEventListener('click', (e) => {
+    const pick = e.target.dataset.do, step = e.target.dataset.step;
+    if (step) return jump(Number(step));
+    if (!pick && e.target !== menu) return;
+    if (pick === 'again') again();
+    if (pick === 'guides') guides = !guides;
+    menu.hidden = true;
+  });
+  // Older iPhones zoom and scroll the page in spite of touch-action.
+  for (const type of ['gesturestart', 'touchmove']) {
+    document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+  }
 
   // ---------- helpers ----------
   function seeded(seed) {
@@ -333,7 +420,7 @@
 
   function arc(r, a, b, color, width, alpha, dash) {
     ctx.save();
-    ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = dash ? 'butt' : 'round';
+    ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width * bold; ctx.lineCap = dash ? 'butt' : 'round';
     ctx.setLineDash(dash || []);
     ctx.beginPath(); ctx.arc(eye.x, eye.y, r, Math.min(a, b), Math.max(a, b)); ctx.stroke();
     ctx.restore();
@@ -384,7 +471,7 @@
         ctx.globalAlpha = past ? 0.25 : next ? 0.95 : 0.55;
         blob(ctx, g.x, g.y, next ? 0.22 : 0.12, next ? 0.22 : 0.12, 0, '#fff6cf');
         if (next) {
-          ctx.strokeStyle = '#fff6cf'; ctx.lineWidth = 0.06;
+          ctx.strokeStyle = '#fff6cf'; ctx.lineWidth = 0.06 * bold;
           ctx.beginPath(); ctx.arc(g.x, g.y, 0.5 + 0.08 * Math.sin(world.time * 4), 0, TAU); ctx.stroke();
         }
         ctx.globalAlpha = 1;
@@ -413,7 +500,7 @@
       // The balance line: handler at six o'clock, sheep in the middle, dog at twelve.
       const a = z.handlerAt + Math.PI, r = Math.min(z.dogOut, PEN);
       ctx.save();
-      ctx.globalAlpha = 0.6; ctx.strokeStyle = '#fff6cf'; ctx.lineWidth = 0.06; ctx.setLineDash([0.3, 0.22]);
+      ctx.globalAlpha = 0.6; ctx.strokeStyle = '#fff6cf'; ctx.lineWidth = 0.06 * bold; ctx.setLineDash([0.3, 0.22]);
       ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(eye.x, eye.y);
       ctx.lineTo(eye.x + Math.cos(a) * r, eye.y + Math.sin(a) * r); ctx.stroke();
       ctx.restore();
@@ -423,7 +510,7 @@
       const px = d.x + Math.cos(d.heading) * along, py = d.y + Math.sin(d.heading) * along;
       const tint = m.mode === 'down' ? '#ffffff' : color;
       ctx.save();
-      ctx.strokeStyle = tint; ctx.lineWidth = 0.07; ctx.globalAlpha = 0.65; ctx.lineCap = 'round';
+      ctx.strokeStyle = tint; ctx.lineWidth = 0.07 * bold; ctx.globalAlpha = 0.65; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(px, py); ctx.stroke();
       ctx.restore();
     }
@@ -436,12 +523,15 @@
       const along = { head: 0.6, shoulder: 0.2, back: -0.45 }[z.part];
       const px = d.x + Math.cos(d.heading) * along, py = d.y + Math.sin(d.heading) * along - 0.2;
       blob(ctx, px, py, 0.17, 0.17, 0, '#26301c'); blob(ctx, px, py, 0.12, 0.12, 0, TINT[z.part]);
-      const u = Math.hypot(d.x, d.y) || 1;            // name it on the inner side of the dog
-      label(z.part === 'back' ? 'back end' : z.part, d.x - (d.x / u) * 2.1, d.y - (d.y / u) * 1.3, TINT[z.part], 1, 15);
+      // Name it above or below the dog, on the side the handler is not, and keep it on the screen.
+      const side = h.y < d.y ? 1 : -1, room = canvas.width / 2 / scale - 2.4 * bold;
+      const lx = clamp(d.x, -room - (ox - canvas.width / 2) / scale, room - (ox - canvas.width / 2) / scale);
+      label(z.part === 'back' ? 'back end' : z.part, lx, d.y + side * (0.7 + 0.75 * bold), TINT[z.part], 1, 15);
     }
     const age = said ? world.time - said.at : 9;
+    // Spoken words go on the side of the handler away from the dog, so he stays in sight.
     if (age < 1.6) {
-      label(said.word === 'Which way?' ? '…' : said.word.replace(/!?$/, '!'), h.x, h.y - 1.75, '#ffffff', clamp((1.6 - age) * 2.5), 19, 700);
+      label(said.word === 'Which way?' ? '…' : said.word.replace(/!?$/, '!'), h.x, h.y + (d.y < h.y ? 1.1 * bold : -0.9 - 0.85 * bold), '#ffffff', clamp((1.6 - age) * 2.5), 19, 700);
       if (!said.ok) label('?', d.x, d.y - 1.1, '#ffffff', clamp((1.6 - age) * 2.5), 22, 700);
     }
   }
@@ -449,14 +539,19 @@
   // ---------- lesson panel ----------
   const shown = {};
   const put = (id, text) => { if (shown[id] !== text) { shown[id] = text; el(id).textContent = text; } };
-  let hintAt = 0, shownStep = -1;
-  function drawPanel(now) {
-    const l = world.lesson, L = T.LESSONS[l.step], fresh = shownStep !== l.step;
-    shownStep = l.step;
+  function drawPanel() {
+    const l = world.lesson, L = T.LESSONS[l.step];
     put('title', l.step < T.LESSONS.length - 1 ? `${l.step + 1}. ${L.title}` : L.title);
+    const say = T.word(world);
+    put('speak', say || 'Block a side');
+    if (shown.off !== !say) { shown.off = !say; el('speak').classList.toggle('off', !say); }
+    const last = l.step === T.LESSONS.length - 1;
+    if (shown.last !== last) {
+      shown.last = last;
+      document.querySelectorAll('.again').forEach((n) => { n.textContent = last ? 'new session' : 'repeat lesson'; });
+    }
     put('say', T.word(world) ? `“${T.word(world)}”` : '(block a side first)');
-    const text = L.hint(world);
-    if (text && (fresh || (text !== shown.hint && now - hintAt > 450))) { put('hint', text); hintAt = now; }
+    put('hint', world.advice.text || L.hint(world));
     el('bar').className = L.laps || L.progress ? '' : 'off';
     el('bar').firstElementChild.style.width = `${Math.round(clamp(l.progress) * 100)}%`;
   }
@@ -482,20 +577,55 @@
   }
 
   // ---------- frame ----------
+  const LONGEST = 'You are out of room. Walk back towards the middle, he will bring them after you.';
   function resize() {
-    dpr = Math.min(2, devicePixelRatio || 1);
-    canvas.width = Math.max(1, Math.round(innerWidth * dpr));
-    canvas.height = Math.max(1, Math.round(innerHeight * dpr));
-    // The lesson panel goes beside the pen or under it, whichever leaves the pen bigger.
-    const W = innerWidth, H = innerHeight, beside = Math.min(H, W - 390), under = Math.min(W, H - 176);
-    const below = under > beside, size = Math.max(260, beside, under);
-    el('lesson').className = below ? 'below' : '';
-    scale = (size * dpr) / (2 * (PEN + 1.2));
-    ox = dpr * (below ? W / 2 : Math.min(W - size / 2, Math.max(W / 2, 390 + size / 2)));
-    oy = dpr * (below ? Math.max(size / 2, (H - 176) / 2) : H / 2);
+    const W = innerWidth, H = innerHeight, sharp = devicePixelRatio || 1;
+    // Phones get their full 3x sharpness as long as that stays cheap to draw.
+    dpr = Math.max(Math.min(2, sharp), Math.min(3, sharp, Math.sqrt(3.2e6 / (W * H))));
+    const root = document.documentElement;
+    canvas.width = Math.max(1, Math.round(W * dpr));
+    canvas.height = Math.max(1, Math.round(H * dpr));
+    canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
+    const wide = W > H;
+    root.classList.toggle('touch', touch);
+    root.classList.toggle('wide', wide);
+    let size, x = W / 2, y = H / 2;
+    if (touch) {
+      el('lesson').className = '';
+      const right = innerWidth - el('speak').getBoundingClientRect().left + 8;
+      const left = parseFloat(getComputedStyle(el('lesson')).left);
+      if (wide) {
+        // Lesson and stick on the left, buttons on the right, pen between them.
+        const panel = clamp((W - H - right - left - 8) / 320, 176 / 320, 1) * 320;
+        root.style.setProperty('--panel', `${panel}px`);
+        size = Math.min(H, W - right - left - panel - 8);
+        x = Math.min(W - right - size / 2, Math.max(W / 2, left + panel + 8 + size / 2));
+      } else {
+        // Lesson, pen, controls from top to bottom. The pen is round, so the controls tuck into its corners.
+        // Room is kept for the longest hint, so the panel never grows over the pen.
+        const hint = el('hint'), now = hint.textContent;
+        hint.textContent = LONGEST;
+        const top = el('lesson').getBoundingClientRect().bottom + 4;
+        hint.textContent = now;
+        const floor = el('speak').getBoundingClientRect().top + 24;
+        size = Math.min(W, floor - top);
+        y = (top + floor) / 2;
+      }
+    } else {
+      // The lesson panel goes beside the pen or under it, whichever leaves the pen bigger.
+      const beside = Math.min(H, W - 390), under = Math.min(W, H - 176), below = under > beside;
+      size = Math.max(260, beside, under);
+      el('lesson').className = below ? 'below' : '';
+      if (below) y = Math.max(size / 2, (H - 176) / 2);
+      else x = Math.min(W - size / 2, Math.max(W / 2, 390 + size / 2));
+    }
+    scale = (size * dpr) / (2 * (PEN + (touch ? 0.6 : 1.2)));
+    ox = dpr * x; oy = dpr * y;
+    bold = clamp((22 * dpr) / scale / 1.8, 1 / 1.8, 1) * 1.8;
     drawGround();
   }
   addEventListener('resize', resize);
+  touch = matchMedia('(pointer: coarse)').matches;
   resize();
 
   function draw(dt) {
@@ -505,10 +635,17 @@
     drawFence(false);
     drawGuides(dt);
     drawDust(dt);
-    const cast = world.sheep.map((s, i) => ({ y: s.y, go: () => drawSheep(s, i) }));
-    cast.push({ y: world.dog.y, go: () => drawDog(world.dog) });
-    cast.push({ y: world.handler.y, go: () => drawHandler(world.handler) });
-    cast.sort((a, b) => a.y - b.y).forEach((c) => c.go());
+    const cast = world.sheep.map((s, i) => ({ at: s, go: () => drawSheep(s, i) }));
+    cast.push({ at: world.dog, go: () => drawDog(world.dog) });
+    cast.push({ at: world.handler, go: () => drawHandler(world.handler) });
+    // On a small screen everyone is drawn a little over life size, to stay readable.
+    const big = 1 + (bold - 1) * 0.35;
+    cast.sort((a, b) => a.at.y - b.at.y).forEach(({ at, go }) => {
+      ctx.save();
+      ctx.translate(at.x, at.y); ctx.scale(big, big); ctx.translate(-at.x, -at.y);
+      go();
+      ctx.restore();
+    });
     drawFence(true);
     drawWords();
   }
@@ -518,15 +655,19 @@
   function frame(now) {
     const dt = clamp((now - last) / 1000, 0, 0.1);
     last = now; bank += dt;
+    if (!menu.hidden) { bank = 0; saying = false; }
     const input = readInput();
     while (bank >= DT) { T.step(world, input, saying, DT); saying = false; bank -= DT; }
     kickDust(world.dog, dt);
     world.sheep.forEach((s) => kickDust(s, dt));
     draw(dt);
-    drawPanel(now);
+    drawPanel();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 
-  globalThis.game = { get world() { return world; } };   // handy in the console
+  globalThis.game = {
+    get world() { return world; },
+    get view() { return { x: ox / dpr, y: oy / dpr, r: ((PEN + 0.2) * scale) / dpr }; },   // the pen, in page pixels
+  };   // handy in the console
 })();

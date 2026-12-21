@@ -62,6 +62,12 @@ function keep(w, degrees, secs, each) {
   const arm = many(() => { const w = circling(); keep(w, 0, 3); hold(w, -40); T.step(w, STAY, false, DT); const a = w.zone.part; T.step(w, { x: 0, y: 0, whip: true }, false, DT); return a === 'back' && w.zone.part === 'shoulder'; });
   check('held out, it works as a longer arm', arm.filter(Boolean).length, arm.every(Boolean), '40 of 40');
 }
+// Walking: a half-pushed thumb stick is slower, a diagonal is no faster
+{
+  const pace = (x, y) => { const w = T.create(); w.handler.x = w.handler.y = 0; for (let t = 0; t < 1; t += DT) T.step(w, { x, y }, false, DT); return w.handler.speed; };
+  const full = pace(1, 0), half = pace(0.5, 0), slant = pace(1, 1);
+  check('walk full, half, diagonal', [full, half, slant].map((v) => v.toFixed(1)).join(', ') + ' m/s', Math.abs(half - full / 2) < 0.05 && Math.abs(slant - full) < 0.05, 'half as fast, same');
+}
 // Sheep: easy while he works wide, stirred up when he cuts in
 {
   const pace = (deg) => mean(many(() => { const l = []; keep(circling(), deg, 8, (w, t) => { if (t > 3) l.push(mean(w.sheep.map((s) => s.speed))); }); return mean(l); }));
@@ -131,6 +137,32 @@ function player(w){const z=w.zone,m=w.mind,h=w.handler,l=w.lesson,L=T.LESSONS[l.
   const ok = back.filter((t) => t < 240).length;
   check('after losing him, following the hints still finishes', `${ok} of 30`, ok === 30, '30 of 30');
   check('  time taken', mean(back).toFixed(0) + ' s', mean(back) < 150, 'under 150');
+}
+// People react late and aim roughly. They should get through too.
+{
+  const slow = (lag, beat, shake) => {
+    const w = T.create(), queue = []; let t = 0, next = 0, cool = 0, input = STAY, short = 0, shownAt = 0, text = '', step = 0;
+    for (; t < 400 && w.lesson.step < T.LESSONS.length - 1; t += DT) {
+      if (t >= next) {
+        next = t + beat * (0.7 + Math.random() * 0.6);
+        const p = player(w), a = Math.atan2(p.i.y, p.i.x) + (Math.random() - 0.5) * 2 * shake, go = p.i.x || p.i.y ? 1 : 0;
+        queue.push({ at: t + lag, x: Math.cos(a) * go, y: Math.sin(a) * go, whip: p.i.whip, say: p.say });
+      }
+      let say = false;
+      while (queue.length && queue[0].at <= t) { input = queue.shift(); if (input.say && t > cool) { say = true; cool = t + 0.8; } }
+      T.step(w, input, say, DT);
+      if (w.advice.text !== text) {
+        if (text && t - shownAt < 1.7 && w.lesson.step === step) short++;
+        text = w.advice.text; shownAt = t; step = w.lesson.step;
+      }
+    }
+    return { t, short };
+  };
+  for (const [name, ...how] of [['average', 0.35, 0.3, 0.35], ['slow', 0.55, 0.5, 0.5]]) {
+    const r = many(() => slow(...how), 40), ok = r.filter((x) => x.t < 400).length;
+    check(`${name} player finishes the session`, `${ok} of 40, about ${mean(r.map((x) => x.t)).toFixed(0)} s`, ok === 40, '40 of 40');
+    check('  hints gone before they can be read', r.reduce((n, x) => n + x.short, 0), r.every((x) => !x.short), '0');
+  }
 }
 // No dead ends: every lesson, from any mess, can be finished by following the hints
 {
