@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sheepdog: training pen</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #7f9a5b; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #lesson {
+    position: fixed; left: 20px; bottom: 20px; box-sizing: border-box;
+    width: min(360px, calc(100vw - 24px)); padding: 14px 18px 12px;
+    font: 500 16px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    color: #fbf8ec; background: #26301cee; border-radius: 8px; pointer-events: none;
+  }
+  #lesson.below { left: 50%; bottom: 12px; width: min(680px, calc(100vw - 24px)); transform: translateX(-50%); }
+  #lesson.below #hint { min-height: 1.4em; }
+  #lesson h1 { margin: 0 0 2px; font-size: 20px; font-weight: 700; line-height: 1.25; }
+  #hint { margin: 0; min-height: 2.8em; }
+  #bar { height: 5px; margin: 8px 0 10px; border-radius: 3px; background: #ffffff26; }
+  #bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: #f3e3a8; }
+  #bar.off { visibility: hidden; }
+  #keys { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 14px; color: #d5d9c4; }
+  #keys b { color: #fbf8ec; font-weight: 600; }
+  #keys span { white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" role="img" aria-label="A round training pen seen from above, with a handler, three sheep and a sheepdog"></canvas>
+<section id="lesson">
+  <h1 id="title"></h1>
+  <p id="hint" aria-live="polite"></p>
+  <div id="bar"><i></i></div>
+  <p id="keys"><span><b>Arrows</b> walk</span><span><b>Space</b> <b id="say"></b></span><span><b>W</b> whip</span><span><b>G</b> guide lines</span><span><b>R</b> repeat lesson</span><span><b>N</b> next</span><span><b>B</b> back</span></p>
+</section>
+<script src="sim.js"></script>
+<script src="training.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
