@@ -17,43 +17,43 @@
   /* Pixelated from the very first drawing: iPhone Safari otherwise shows a blurred canvas. See resize(). */
   canvas { position: fixed; left: 0; top: 0; touch-action: none; image-rendering: pixelated; }
   [hidden] { display: none !important; }
+  /* Lesson on top (or top left), how to walk bottom left, buttons bottom right. */
   #lesson {
-    position: fixed; left: 20px; bottom: 20px; box-sizing: border-box;
-    width: min(360px, calc(100vw - 24px)); padding: 14px 18px 12px;
+    position: fixed; box-sizing: border-box; pointer-events: none;
+    left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right));
+    top: calc(8px + env(safe-area-inset-top)); padding: 9px 14px 10px;
     font: 500 16px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif;
-    color: #fbf8ec; background: #26301cee; border-radius: 8px; pointer-events: none;
+    color: #fbf8ec; background: #26301cee; border-radius: 8px;
   }
-  #lesson.below { left: 50%; bottom: 12px; width: min(680px, calc(100vw - 24px)); transform: translateX(-50%); }
-  #lesson.below #hint { min-height: 1.4em; }
-  #lesson h1 { padding-right: 36px; }
-  .touch #lesson h1 { padding-right: 0; }
-  #lesson h1 { margin: 0 0 2px; font-size: 20px; font-weight: 700; line-height: 1.25; min-height: 1.25em; }
-  #hint { margin: 0; min-height: 2.8em; }
-  #bar { height: 5px; margin: 8px 0 10px; border-radius: 3px; background: #ffffff26; }
+  .wide #lesson { right: auto; width: var(--panel); }
+  .touch #lesson { font-size: 15px; line-height: 1.35; }
+  #lesson h1 { margin: 0 0 2px; padding-right: 36px; font-size: 20px; font-weight: 700; line-height: 1.25; min-height: 1.25em; }
+  .touch #title { font-size: 18px; }
+  #hint { margin: 0; min-height: 2.7em; }
+  .wide #hint { min-height: 0; }
+  #bar { height: 5px; margin-top: 7px; border-radius: 3px; background: #ffffff26; }
   #bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: #f3e3a8; }
   #bar.off { visibility: hidden; }
-  #keys { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 14px; color: #d5d9c4; }
-  #keys b { color: #fbf8ec; font-weight: 600; }
-  #keys span { white-space: nowrap; }
-
-  /* Touch: lesson on top (or top left), stick bottom left, buttons bottom right. */
-  #touch { display: none; }
-  .touch #touch { display: block; }
-  .touch #keys { display: none; }
-  .touch #lesson {
-    left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right));
-    top: calc(8px + env(safe-area-inset-top)); bottom: auto; width: auto; transform: none;
-    padding: 9px 56px 10px 14px; font-size: 15px; line-height: 1.35;
+  #walk {
+    position: fixed; left: 8px; bottom: 12px; box-sizing: border-box; max-width: calc(100vw - 214px); margin: 0; padding: 7px 12px;
+    font: 500 14px/1.35 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    color: #fbf8ec; background: #26301ccc; border-radius: 8px; pointer-events: none;
   }
-  .touch #title { font-size: 18px; }
-  .touch #hint { min-height: 2.7em; }
-  .touch #bar { margin: 7px -42px 0 0; }
-  .touch.wide #lesson { right: auto; width: var(--panel); }
-  .touch.wide #hint { min-height: 0; }
+  .wide #walk { max-width: var(--panel); }
+  .touch #walk, html:not(.touch) #stick { display: none; }
   button {
     font: 600 16px/1.15 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: #fbf8ec;
     border: 0; padding: 0; touch-action: none; -webkit-user-select: none; user-select: none;
   }
+  /* With a mouse and keyboard, each button also shows its key. */
+  html:not(.touch) button { cursor: pointer; }
+  html:not(.touch) [data-key]::after {
+    content: attr(data-key); display: table; margin: 4px auto 0; padding: 2px 6px; border-radius: 4px;
+    font-size: 12px; line-height: 1.2; color: #fbf8ec; background: #ffffff2b;
+  }
+  html:not(.touch) #menu [data-key]::after { display: inline-block; margin: 0 0 0 8px; }
+  html:not(.touch) .down[data-key]::after, html:not(.touch) #menu [data-do=resume]::after { color: #26301c; background: #26301c22; }
+  @media (hover: hover) { #controls button:hover, #more:hover { border-color: #fff; background: #3b4a2b; } }
   button:focus-visible { outline: 3px solid #f3e3a8; outline-offset: 2px; }
   #more { position: absolute; top: 2px; right: 2px; width: 46px; height: 46px; background: none; pointer-events: auto; font-size: 24px; }
   #stick, #speak, #whip, #comeby, #away { position: fixed; border-radius: 50%; }
@@ -115,7 +115,6 @@
     #card h3 { margin-top: 8px; } #card-go { margin-top: 10px; min-height: 44px; }
   }
   @media (max-height: 600px) { #menu > div { gap: 5px 8px; } }
-  #menu button::first-letter { text-transform: uppercase; }
 </style>
 </head>
 <body>
@@ -125,19 +124,19 @@
   <button id="more" type="button" aria-label="Pause and choose a lesson">⋯</button>
   <p id="hint" aria-live="polite"></p>
   <div id="bar"><i></i></div>
-  <p id="keys"><span><b>Arrows</b> walk</span><span><b>Space</b> <b id="say"></b></span><span id="words" hidden><b>C</b> “Come by” &nbsp;<b>A</b> “Away”</span><span><b>W</b> whip</span><span><b>G</b> guide lines</span><span><b>R</b> <span class="again">repeat lesson</span></span><span><b>N</b> next</span><span><b>B</b> back</span><span><b>1–9</b> pick lesson</span></p>
 </section>
-<div id="touch">
+<p id="walk"><b>Walk:</b> hold the mouse, or arrow keys</p>
+<div id="controls">
   <div id="stick" aria-hidden="true"><i></i></div>
-  <button id="whip" type="button">Whip</button>
-  <button id="speak" type="button"></button>
-  <button id="comeby" type="button">Come by</button>
-  <button id="away" type="button">Away</button>
+  <button id="whip" type="button" data-key="W">Whip</button>
+  <button id="speak" type="button" data-key="Space"></button>
+  <button id="comeby" type="button" data-key="C">Come by</button>
+  <button id="away" type="button" data-key="A">Away</button>
 </div>
 <div id="menu" role="dialog" aria-modal="true" aria-label="Paused. Choose a lesson" hidden><div>
-  <button type="button" data-do="resume">Keep going</button>
-  <button type="button" data-do="again" class="again">repeat lesson</button>
-  <button type="button" data-do="guides">Hide guide lines</button>
+  <button type="button" data-do="resume" data-key="Esc">Keep going</button>
+  <button type="button" id="again" data-do="again" data-key="R">Repeat lesson</button>
+  <button type="button" data-do="guides" data-key="G">Hide guide lines</button>
   <button type="button" data-do="key">What the lines mean</button>
 </div></div>
 <div id="card" role="dialog" aria-modal="true" aria-labelledby="card-title" aria-describedby="card-why" hidden><div>
@@ -151,8 +150,8 @@
   <button id="card-go" type="button">Start</button>
 </div></div>
 <!-- Raise v with each release, so phones do not mix new and cached files. -->
-<script src="sim.js?v=10"></script>
-<script src="training.js?v=10"></script>
-<script src="game.js?v=10"></script>
+<script src="sim.js?v=11"></script>
+<script src="training.js?v=11"></script>
+<script src="game.js?v=11"></script>
 </body>
 </html>

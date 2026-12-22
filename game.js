@@ -30,6 +30,7 @@
   const MIN_TAP = 90;
   const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
   const held = new Set(), pressedAt = {};
+  const KEYS = { ' ': 'speak', w: 'whip', c: 'comeby', a: 'away' };
   let whipKey = false;
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -38,27 +39,58 @@
       if (!e.repeat && [' ', 'Enter', 'Escape'].includes(e.key)) { e.preventDefault(); dismiss(); return; }
       if (!['n', 'b'].includes(e.key.toLowerCase())) return;       // the rest may scroll the card
     }
-    if (!el('menu').hidden) { if (e.key === 'Escape') el('menu').hidden = true; return; }     // its buttons need the keys
-    if (e.key === ' ') { e.preventDefault(); if (!e.repeat) saying = true; return; }
-    if ('ca'.includes(e.key.toLowerCase()) && voiced()) { if (!e.repeat) saying = e.key.toLowerCase() === 'c' ? 'Come by' : 'Away'; return; }
-    if (e.key.toLowerCase() === 'w') { whipKey = true; pressedAt.w = pressedAt.w && e.repeat ? pressedAt.w : performance.now(); return; }
-    if (!e.repeat && e.key.toLowerCase() === 'g') guides = !guides;
-    if (!e.repeat && e.key.toLowerCase() === 'r') again();          // after the last lesson, a new session
-    if (!e.repeat && e.key.toLowerCase() === 'n') jump(world.lesson.step + 1);
-    if (!e.repeat && e.key.toLowerCase() === 'b') jump(world.lesson.step - 1);
+    const key = e.key.toLowerCase();
+    if (!e.repeat && key === 'escape') return el('menu').hidden ? openMenu() : closeMenu();
+    if (!e.repeat && key === 'g') { guides = !guides; return closeMenu(); }
+    if (!e.repeat && key === 'r') return again();                   // after the last lesson, a new session
+    if (!el('menu').hidden) return;                                 // its buttons need the other keys
+    if (KEYS[key]) el(KEYS[key]).classList.add('down');               // the button on the screen goes down too
+    if (key === ' ') { e.preventDefault(); if (!e.repeat) saying = true; return; }
+    if ('ca'.includes(key) && voiced()) { if (!e.repeat) saying = key === 'c' ? 'Come by' : 'Away'; return; }
+    if (key === 'w') { whipKey = true; pressedAt.w = pressedAt.w && e.repeat ? pressedAt.w : performance.now(); return; }
+    if (!e.repeat && key === 'n') jump(world.lesson.step + 1);
+    if (!e.repeat && key === 'b') jump(world.lesson.step - 1);
     if (!ARROWS.includes(e.key)) return;
     e.preventDefault(); setTouch(false);
     if (!e.repeat) pressedAt[e.key] = performance.now();
     held.add(e.key);
   });
-  addEventListener('keyup', (e) => { held.delete(e.key); if (e.key.toLowerCase() === 'w') whipKey = false; });
-  addEventListener('blur', () => { held.clear(); whipKey = false; letGo(); });
+  addEventListener('keyup', (e) => {
+    const key = e.key.toLowerCase();
+    held.delete(e.key);
+    if (key === 'w') whipKey = false;
+    if (KEYS[key]) el(KEYS[key]).classList.remove('down');
+  });
+  addEventListener('blur', () => letGo());
   const down = (key) => held.has(key) || performance.now() - pressedAt[key] < MIN_TAP;
   const readInput = () => ({
-    x: clamp(down('ArrowRight') - down('ArrowLeft') + stick.x, -1, 1),
-    y: clamp(down('ArrowDown') - down('ArrowUp') + stick.y, -1, 1),
+    x: clamp(down('ArrowRight') - down('ArrowLeft') + stick.x + mouse.pull().x, -1, 1),
+    y: clamp(down('ArrowDown') - down('ArrowUp') + stick.y + mouse.pull().y, -1, 1),
     whip: whipKey || performance.now() - pressedAt.w < MIN_TAP,
   });
+
+  // ---------- mouse ----------
+  // Hold the button down and he walks to the pointer, slowing down as he gets there.
+  const mouse = {
+    id: null, x: 0, y: 0,
+    pull() {
+      if (mouse.id === null) return { x: 0, y: 0 };
+      const dx = (mouse.x * dpr - ox) / scale - world.handler.x, dy = (mouse.y * dpr - oy) / scale - world.handler.y;
+      const far = Math.hypot(dx, dy), pace = far < 0.08 ? 0 : Math.min(1, far / 0.6) / far;
+      return { x: dx * pace, y: dy * pace };
+    },
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    setTouch(false);
+    if (e.button !== 0 || e.ctrlKey) return;                // a right click is not a walk
+    canvas.setPointerCapture(e.pointerId);
+    Object.assign(mouse, { id: e.pointerId, x: e.clientX, y: e.clientY });
+  });
+  canvas.addEventListener('pointermove', (e) => { if (e.pointerId === mouse.id) Object.assign(mouse, { x: e.clientX, y: e.clientY }); });
+  for (const type of ['pointerup', 'pointercancel']) {
+    canvas.addEventListener(type, (e) => { if (e.pointerId === mouse.id) mouse.id = null; });
+  }
 
   // ---------- touch ----------
   // Drag anywhere on the pen to walk: the stick appears under the thumb and follows it.
@@ -77,7 +109,8 @@
   }
   function letGo() {
     Object.assign(stick, { id: null, x: 0, y: 0 });
-    el('whip').classList.remove('down');
+    held.clear(); whipKey = false; mouse.id = null;
+    Object.values(KEYS).forEach((id) => el(id).classList.remove('down'));
     showStick();
   }
   canvas.addEventListener('pointerdown', (e) => {
@@ -111,6 +144,7 @@
     for (const type of ['pointerup', 'pointercancel']) {
       b.addEventListener(type, () => { b.classList.remove('down'); release(); });
     }
+    b.addEventListener('mousedown', (e) => e.preventDefault());       // keep the focus off it, so Space stays a command
     b.addEventListener('click', (e) => { if (e.detail === 0) { press(); release(); } });
   }
   button(el('speak'), () => { saying = true; });
@@ -130,14 +164,16 @@
     b.textContent = L.free ? L.title : `${i + 1}. ${L.title}`;
     menu.firstElementChild.append(b);
   });
-  el('more').addEventListener('click', () => {
+  function openMenu() {
     menu.querySelector('[data-do=guides]').textContent = guides ? 'Hide guide lines' : 'Show guide lines';
     menu.querySelectorAll('[data-step]').forEach((b, i) => {
       if (i === world.lesson.step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
     });
-    letGo(); held.clear(); whipKey = false; menu.hidden = false;
+    letGo(); menu.hidden = false;
     menu.querySelector('[data-do=resume]').focus({ preventScroll: true });
-  });
+  }
+  function closeMenu() { menu.hidden = true; }
+  el('more').addEventListener('click', openMenu);
   menu.addEventListener('click', (e) => {
     const pick = e.target.dataset.do, step = e.target.dataset.step;
     if (step) return jump(Number(step));
@@ -190,7 +226,7 @@
     el('card-lines').hidden = !L || !marks.length;
     el('card-marks').innerHTML = marks.map((k) => `<li>${svg(ICONS[k])}<span>${T.MARKS[k]}</span></li>`).join('');
     el('card-go').textContent = L ? 'Start' : 'Back to the pen';
-    letGo(); held.clear(); whipKey = saying = false;
+    letGo(); saying = false;
     openedAt = performance.now();
     el('card').hidden = false; el('card-text').scrollTop = 0; fade();
     el('card-go').focus({ preventScroll: true });
@@ -780,15 +816,8 @@
     put('speak', say || T.prompt(world));
     if (shown.off !== !say) { shown.off = !say; el('speak').classList.toggle('off', !say); }
     const ask = T.canAsk(world);
-    if (shown.ask !== ask) { shown.ask = ask; if (ask) askable = performance.now(); el('touch').classList.toggle('ask', ask); }
-    if (shown.voice !== !!L.voice) { shown.voice = !!L.voice; el('words').hidden = !L.voice; }
-    const last = !!L.free;
-    if (shown.last !== last) {
-      shown.last = last;
-      document.querySelectorAll('.again').forEach((n) => { n.textContent = last ? 'new session' : 'repeat lesson'; });
-    }
-    if (L.voice && !L.free && ask) put('say', '(use C or A)');
-    else put('say', T.word(world) ? `“${T.word(world)}”` : `(${T.prompt(world).toLowerCase()} first)`);
+    if (shown.ask !== ask) { shown.ask = ask; if (ask) askable = performance.now(); el('controls').classList.toggle('ask', ask); }
+    put('again', L.free ? 'New session' : 'Repeat lesson');
     put('hint', world.advice.text || T.hint(world));
     el('bar').className = L.laps || L.progress ? '' : 'off';
     el('bar').firstElementChild.style.width = `${Math.round(clamp(l.progress) * 100)}%`;
@@ -830,39 +859,28 @@
     root.classList.toggle('touch', touch);
     root.classList.toggle('wide', wide);
     // The space there is for the pen, and what has to go in it.
-    const need = { x: 2 * (world.pen.r + (touch ? 0.6 : 1.2)), y: 2 * (world.pen.r + world.pen.long + (touch ? 0.6 : 1.2)) };
+    const need = { x: 2 * (world.pen.r + 0.6), y: 2 * (world.pen.r + world.pen.long + 0.6) };
     const fits = (w, h) => Math.min(w / need.x, h / need.y);
     let room, x = W / 2, y = H / 2;
-    if (touch) {
-      el('lesson').className = '';
-      const right = innerWidth - el('speak').getBoundingClientRect().left + 8;
-      const left = parseFloat(getComputedStyle(el('lesson')).left);
-      if (wide) {
-        // Lesson and stick on the left, buttons on the right, pen between them.
-        const panel = clamp((W - H - right - left - 8) / 320, 176 / 320, 1) * 320;
-        root.style.setProperty('--panel', `${panel}px`);
-        room = fits(W - right - left - panel - 8, H);
-        const half = (room * need.x) / 2;
-        x = Math.min(W - right - half, Math.max(W / 2, left + panel + 8 + half));
-      } else {
-        // Lesson, pen, controls from top to bottom. The pen is round, so the controls tuck into its corners.
-        // Room is kept for the longest hint, so the panel never grows over the pen.
-        const hint = el('hint'), now = hint.textContent;
-        hint.textContent = LONGEST;
-        const top = el('lesson').getBoundingClientRect().bottom + 4;
-        hint.textContent = now;
-        const floor = el(field() ? 'stick' : 'speak').getBoundingClientRect().top + (field() ? -4 : 24);
-        room = fits(W, floor - top);
-        y = (top + floor) / 2;
-      }
+    const right = innerWidth - el('speak').getBoundingClientRect().left + 8;
+    const left = parseFloat(getComputedStyle(el('lesson')).left);
+    if (wide) {
+      // Lesson on the left, buttons on the right, pen between them.
+      const full = touch ? 320 : 360, panel = clamp(W - H * need.x / need.y - right - left - 8, 176, full);
+      root.style.setProperty('--panel', `${panel}px`);
+      room = fits(W - right - left - panel - 8, H);
+      const half = (room * need.x) / 2;
+      x = Math.min(W - right - half, Math.max(W / 2, left + panel + 8 + half));
     } else {
-      // The lesson panel goes beside the pen or under it, whichever leaves the pen bigger.
-      const beside = fits(W - 390, H), under = fits(W, H - 176), below = under > beside;
-      room = Math.max(260 / need.y, beside, under);
-      const halfX = (room * need.x) / 2, halfY = (room * need.y) / 2;
-      el('lesson').className = below ? 'below' : '';
-      if (below) y = Math.max(halfY, (H - 176) / 2);
-      else x = Math.min(W - halfX, Math.max(W / 2, 390 + halfX));
+      // Lesson, pen, controls from top to bottom. The pen is round, so the controls tuck into its corners.
+      // Room is kept for the longest hint, so the panel never grows over the pen.
+      const hint = el('hint'), now = hint.textContent;
+      hint.textContent = LONGEST;
+      const top = el('lesson').getBoundingClientRect().bottom + 4;
+      hint.textContent = now;
+      const floor = el(field() && touch ? 'stick' : 'speak').getBoundingClientRect().top + (field() ? -4 : 24);
+      room = fits(W, floor - top);
+      y = (top + floor) / 2;
     }
     scale = Math.max(1, room * dpr);
     ox = dpr * x; oy = dpr * y;
