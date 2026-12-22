@@ -32,6 +32,9 @@
   const held = new Set(), pressedAt = {};
   const KEYS = { ' ': 'speak', w: 'whip', c: 'comeby', a: 'away' };
   let whipKey = false;
+  const two = () => T.LESSONS[world.lesson.step].two;       // Level 2 has a button for every word
+  const WORDS = {};
+  document.querySelectorAll('#words button').forEach((b) => { WORDS[b.dataset.key.toLowerCase()] = b; });
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (!e.repeat && /^[1-9]$/.test(e.key)) return jump(e.key - 1);
@@ -39,11 +42,16 @@
       if (!e.repeat && [' ', 'Enter', 'Escape'].includes(e.key)) { e.preventDefault(); dismiss(); return; }
       if (!['n', 'b'].includes(e.key.toLowerCase())) return;       // the rest may scroll the card
     }
-    const key = e.key.toLowerCase();
+    const key = e.key.toLowerCase(), word = key === ' ' ? 'space' : key;
     if (!e.repeat && key === 'escape') return el('menu').hidden ? openMenu() : closeMenu();
     if (!e.repeat && key === 'g') { guides = !guides; return closeMenu(); }
     if (!e.repeat && key === 'r') return again();                   // after the last lesson, a new session
     if (!el('menu').hidden) return;                                 // its buttons need the other keys
+    if (two() && WORDS[word]) {
+      e.preventDefault(); WORDS[word].classList.add('down');
+      if (!e.repeat) saying = WORDS[word].dataset.word || true;
+      return;
+    }
     if (KEYS[key]) el(KEYS[key]).classList.add('down');               // the button on the screen goes down too
     if (key === ' ') { e.preventDefault(); if (!e.repeat) saying = true; return; }
     if ('ca'.includes(key) && voiced()) { if (!e.repeat) saying = key === 'c' ? 'Come by' : 'Away'; return; }
@@ -60,6 +68,7 @@
     held.delete(e.key);
     if (key === 'w') whipKey = false;
     if (KEYS[key]) el(KEYS[key]).classList.remove('down');
+    WORDS[key === ' ' ? 'space' : key]?.classList.remove('down');
   });
   addEventListener('blur', () => letGo());
   const down = (key) => held.has(key) || performance.now() - pressedAt[key] < MIN_TAP;
@@ -111,6 +120,7 @@
     Object.assign(stick, { id: null, x: 0, y: 0 });
     held.clear(); whipKey = false; mouse.id = null;
     Object.values(KEYS).forEach((id) => el(id).classList.remove('down'));
+    Object.values(WORDS).forEach((b) => b.classList.remove('down'));
     showStick();
   }
   canvas.addEventListener('pointerdown', (e) => {
@@ -148,6 +158,7 @@
     b.addEventListener('click', (e) => { if (e.detail === 0) { press(); release(); } });
   }
   button(el('speak'), () => { saying = true; });
+  Object.values(WORDS).forEach((b) => button(b, () => { saying = b.dataset.word || true; }));
   // While he waits for a word, both words take the place of the whip and the command button.
   // They wait a moment, so a double tap on “Lie down” does not send him straight off again.
   const voiced = () => !!T.LESSONS[world.lesson.step].voice;
@@ -159,9 +170,15 @@
   // The menu pauses the game, so the dog does not run on while you read.
   const menu = el('menu');
   T.LESSONS.forEach((L, i) => {
+    const part = L.free ? 'Free practice' : L.two ? 'Level 2' : 'Level 1';
+    if (part !== menu.dataset.part) {
+      const h = document.createElement('h2');
+      h.textContent = menu.dataset.part = part;
+      menu.firstElementChild.append(h);
+    }
     const b = document.createElement('button');
     b.type = 'button'; b.dataset.step = i;
-    b.textContent = L.free ? L.title : `${i + 1}. ${L.title}`;
+    b.textContent = L.free ? L.title.replace(/^.*: (.)/, (all, c) => c.toUpperCase()) : `${i + 1}. ${L.title}`;
     menu.firstElementChild.append(b);
   });
   function openMenu() {
@@ -171,6 +188,8 @@
     });
     letGo(); menu.hidden = false;
     menu.querySelector('[data-do=resume]').focus({ preventScroll: true });
+    const box = menu.firstElementChild, here = menu.querySelector('[aria-current]'); box.scrollTop = 0;
+    if (here.offsetTop + here.offsetHeight > box.clientHeight) here.scrollIntoView({ block: 'center' });
   }
   function closeMenu() { menu.hidden = true; }
   el('more').addEventListener('click', openMenu);
@@ -185,11 +204,11 @@
   });
   // Older iPhones zoom and scroll the page in spite of touch-action.
   for (const type of ['gesturestart', 'touchmove']) {
-    document.addEventListener(type, (e) => { if (type !== 'touchmove' || !e.target.closest('#card-text')) e.preventDefault(); }, { passive: false });
+    document.addEventListener(type, (e) => { if (type !== 'touchmove' || !e.target.closest('#card-text, #menu > div')) e.preventDefault(); }, { passive: false });
   }
 
   // ---------- lesson cards ----------
-  // Before a lesson, a card says why it matters and what its lines mean. The game waits.
+  // Before a lesson, a card says what it is about, in points short enough to take in at a glance. The menu has one that explains every line. The game waits.
   const svg = (inner) => `<svg viewBox="0 0 44 32" aria-hidden="true" fill="none" stroke-linecap="round">${inner}</svg>`;
   const dash = 'stroke-dasharray="4 4" stroke-linecap="butt"';
   const ICONS = {
@@ -208,6 +227,17 @@
     push: '<path d="M8 16h18" stroke="#fff6cf" stroke-width="4"/><path d="M38 16 25 8v16z" fill="#fff6cf"/>',
     path: `<path d="M22 29C2 24 4 6 19 5" stroke="#fff" stroke-width="2.5" ${dash}/><path d="M26 5 18 1v8z" fill="#fff"/><circle cx="24" cy="14" r="3" fill="#f5f0e2"/>`,
     home: '<circle cx="22" cy="16" r="8" stroke="#fff6cf" stroke-width="2.5"/><path d="M22 11v5l-1 4" stroke="#fff6cf" stroke-width="2"/>',
+    press: '<path d="M6 16h18" stroke="#fff6cf" stroke-width="4"/><path d="M36 16 23 8v16z" fill="#fff6cf"/>',
+    beside: `<path d="M16 30V4" stroke="#fff6cf" stroke-width="2.5" ${dash}/><circle cx="16" cy="19" r="3.5" fill="#1d1a19"/><circle cx="29" cy="19" r="6.5" stroke="#fff6cf" stroke-width="2.5"/>`,
+    ahead: `<path d="M22 18V2" stroke="#fff6cf" stroke-width="2.5" ${dash}/><circle cx="22" cy="12" r="3.5" fill="#1d1a19"/><circle cx="22" cy="25" r="5" stroke="#fff6cf" stroke-width="2.5"/>`,
+    whole: `<circle cx="22" cy="16" r="12" stroke="#fff" stroke-width="2.5" ${dash}/><path d="M22 -1v10l8-5z" fill="#fff"/><circle cx="22" cy="16" r="3" fill="#f5f0e2"/>`,
+    blocking: '<path d="M10 24 30 9" stroke="#3b2a1c" stroke-width="3"/><path d="M30 9q8-1 6 11" stroke="#3b2a1c" stroke-width="1.5"/>',
+    mark: '<circle cx="22" cy="16" r="7" fill="#f3e3a8" stroke="#26301c" stroke-width="2"/>',
+    line2: `<path d="M4 16h26" stroke="#fff6cf" stroke-width="2.5" ${dash}/><path d="M40 16 29 10v12z" fill="#fff6cf"/>`,
+    goal: '<circle cx="22" cy="16" r="12" fill="#f3e3a833" stroke="#f3e3a8" stroke-width="2.5"/>',
+    tree: '<circle cx="22" cy="16" r="13" stroke="#f3e3a8" stroke-width="2.5"/><circle cx="22" cy="14" r="7" fill="#4f6b36"/><path d="M22 18v6" stroke="#5b4329" stroke-width="3"/>',
+    home2: '<circle cx="22" cy="16" r="8" stroke="#fff6cf" stroke-width="2.5"/><path d="M22 11v5l-1 4" stroke="#fff6cf" stroke-width="2"/>',
+    square: `<path d="M22 22H36Q36 5 22 5" stroke="#fff" stroke-width="2.5" ${dash}/><path d="M22 14l-4-8h8z" fill="#fff"/><circle cx="22" cy="19" r="3" fill="#f5f0e2"/>`,
     exit: '<path d="M10 6v20M34 6v20" stroke="#7a5a38" stroke-width="4"/><path d="M29 16H16m5-5-5 5 5 5" stroke="#fff6cf" stroke-width="2.5"/>',
   };
   // The text fades out at the bottom while there is more to scroll to.
@@ -219,12 +249,14 @@
     const L = T.LESSONS[step];                // no lesson: the key to every line
     if (L) carded = step;
     el('card-won').hidden = !won;
+    el('card-won').textContent = L && L.two && !T.LESSONS[step - 1].two ? 'Well done! That was Level 1. Here comes Level 2.' : 'Well done!';
     el('card-title').textContent = !L ? 'What the lines mean' : L.free ? L.title : `${step + 1}. ${L.title}`;
     el('card-why').textContent = L ? L.why : '';
     el('card-why').hidden = !L;
-    const marks = L ? (guides ? L.marks : []) : Object.keys(T.MARKS);
-    el('card-lines').hidden = !L || !marks.length;
-    el('card-marks').innerHTML = marks.map((k) => `<li>${svg(ICONS[k])}<span>${T.MARKS[k]}</span></li>`).join('');
+    const strong = (text) => text.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    el('card-points').hidden = !L;
+    el('card-points').innerHTML = L ? L.points.map((p) => `<li><span>${strong(p)}</span></li>`).join('') + (L.avoid ? `<li class="avoid"><span>${strong(L.avoid)}</span></li>` : '') : '';
+    el('card-marks').innerHTML = L ? '' : Object.keys(T.MARKS).map((k) => `<li>${svg(ICONS[k])}<span>${T.MARKS[k]}</span></li>`).join('');
     el('card-go').textContent = L ? 'Start' : 'Back to the pen';
     letGo(); saying = false;
     openedAt = performance.now();
@@ -528,11 +560,11 @@
     });
     // Lunge whip: held out over the side being blocked, then behind him while he runs. Upright
     // along the body for everything else: walking in, “lie down”, and letting him bring them.
-    const m = world.mind, z = world.zone, down = m.mode === 'down', off = z.offset;
-    const block = down && ['Come by', 'Away'].includes(T.word(world)) ? Math.sign(off) : 0;
+    const m = world.mind, z = world.zone, down = m.mode === 'down', off = z.offset, plan = two() ? world.plan : null;
+    const block = plan ? -(plan.whip || 0) : down && ['Come by', 'Away'].includes(T.word(world)) ? Math.sign(off) : 0;
     const tangent = z.handlerAt + (block * Math.PI) / 2;
     const since = world.time - world.whip.crackAt, out = world.whip.out || since < 0.35;
-    const held = m.mode === 'flank' && ['shoulder', 'back'].includes(z.part) && !m.checked && !(m.run && (m.run.bad || m.run.turned > 95 * T.DEG));
+    const held = plan ? m.mode === 'flank' && plan.shoulder : m.mode === 'flank' && ['shoulder', 'back'].includes(z.part) && !m.checked && !(m.run && (m.run.bad || m.run.turned > 95 * T.DEG));
     // Never at the dog: it is a noise, made out to the side, behind him so the way ahead stays open.
     if (out || held) whipAt = Math.atan2(world.dog.y - h.y, world.dog.x - h.x) + (m.mode === 'flank' ? -m.dir : hand) * 110 * T.DEG;
     else if (block) whipAt = tangent;
@@ -634,10 +666,10 @@
       ctx.save(); ctx.globalAlpha = 0.9; ctx.strokeStyle = '#fff6cf'; ctx.lineWidth = 0.07 * bold;
       ctx.beginPath(); ctx.arc(x, y, 0.75 + 0.08 * Math.sin(world.time * 4), 0, TAU); ctx.stroke(); ctx.restore();
     };
-    if (m.mode === 'leash') { circle(T.EXIT.x, T.EXIT.y); return; }      // work is over: just the way out
+    if (m.mode === 'leash') { if (!two()) circle(T.EXIT.x, T.EXIT.y); return; }      // work is over: just the way out
 
     // The two zones. The inner one warms up when the dog is in it.
-    const inside = z.dogOut < T.PRESSURE, far = m.run || z.dogOut > 14;      // on an outrun, one thing at a time
+    const inside = z.dogOut < T.PRESSURE, far = m.run || z.dogOut > 14 || (two() && !T.LESSONS[world.lesson.step].resets);      // on an outrun, one thing at a time
     ctx.save();
     loop(ctx); ctx.clip();
     ctx.globalAlpha = inside ? 0.16 : 0.07;
@@ -650,6 +682,7 @@
     if (!far && fence(world, eye.x, ty).gap > 1) label('pressure zone', eye.x, ty, '#ffffff', 0.6, 13);
     if (!far && fence(world, eye.x, cy).gap > 1) label('comfort zone', eye.x, cy, '#ffffff', 0.6, 13);
 
+    if (two()) return drawPlan(circle);
     if (T.LESSONS[world.lesson.step].eight) {
       // The path, fainter where he has been, with arrowheads along it and a ring to walk to.
       const gate = world.lesson.gate;
@@ -759,6 +792,100 @@
     }
   }
 
+  // Level 2: whatever the step at hand talks about, and nothing else.
+  function drawPlan(circle) {
+    const { plan: p, zone: z, mind: m, dog: d, handler: h, lesson: l } = world, L = T.LESSONS[l.step], WORK = LevelTwo.WORK;
+    const at = (a, r) => [eye.x + Math.cos(a) * r, eye.y + Math.sin(a) * r];
+    const keepIn = ([x, y], room = 0.9) => { const f = fence(world, x, y), over = Math.max(0, room - f.gap); return [x - f.ux * over, y - f.uy * over]; };
+    const stroke = (points, color, alpha, head = true) => {
+      if (points.length < 2) return;
+      ctx.save();
+      ctx.globalAlpha = alpha; ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 0.08 * bold; ctx.setLineDash([0.4, 0.3]);
+      ctx.beginPath(); points.forEach((q) => ctx.lineTo(...q)); ctx.stroke();
+      if (head) {
+        const [x, y] = points.at(-1), [bx, by] = points.at(-2);
+        ctx.translate(x, y); ctx.rotate(Math.atan2(y - by, x - bx)); ctx.scale(bold, bold);
+        ctx.beginPath(); ctx.moveTo(0.5, 0); ctx.lineTo(-0.15, 0.27); ctx.lineTo(-0.15, -0.27); ctx.fill();
+      }
+      ctx.restore();
+    };
+    const spot = ([x, y]) => {
+      ctx.save(); ctx.globalAlpha = 0.95;
+      blob(ctx, x, y, 0.42 * bold, 0.42 * bold, 0, '#26301c'); blob(ctx, x, y, (0.3 + 0.03 * Math.sin(world.time * 5)) * bold, (0.3 + 0.03 * Math.sin(world.time * 5)) * bold, 0, '#f3e3a8');
+      ctx.restore();
+    };
+    // The place to take them.
+    if (p.goal) {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(p.goal.x, p.goal.y, L.size, 0, TAU);
+      ctx.globalAlpha = 0.18; ctx.fillStyle = '#f3e3a8'; ctx.fill();
+      ctx.globalAlpha = 0.95; ctx.strokeStyle = '#f3e3a8'; ctx.lineWidth = 0.1 * bold; ctx.stroke();
+      ctx.restore();
+      if (m.mode !== 'flank') {                             // where they go if he walks up now
+        const a = z.dogAt + Math.PI, from = at(a, 1.8), to = at(a, 1.8 + clamp(Math.hypot(p.goal.x - eye.x, p.goal.y - eye.y) - 1.5, 2.5, 11));
+        stroke([[d.x, d.y], at(z.dogAt, 1.8)], '#fff6cf', 0.45, false);
+        stroke([from, keepIn(to)], '#fff6cf', 0.85);
+      }
+      if (p.mark && (m.mode === 'flank' || (p.say && p.say !== 'Walk up' && p.say !== 'Go back'))) spot([p.mark.x, p.mark.y]);
+    }
+    if (p.spot != null) spot(keepIn(at(p.spot, WORK)));
+    // The way he should go: out into the comfort zone, round, and on to twelve o'clock.
+    const dir = p.circle || p.path;
+    if (dir) {
+      const end = p.circle ? (m.mode === 'flank' ? Math.max(0.3, TAU - m.travel) : TAU - 0.25) : (((l.six + Math.PI - z.dogAt) * dir) % TAU + TAU) % TAU;
+      const outrun = !!L.runs, r0 = outrun && m.mode === 'flank' ? m.r0 : z.dogOut, gone = outrun && m.mode === 'flank' ? m.travel : 0, points = [];
+      const last = L.resets ? Math.min(end, 95 * T.DEG) : outrun ? Math.max(0, Math.PI - gone) : end;
+      if (last < Math.PI * 1.4 || p.circle) for (let q = 0; q <= last; q += 0.05) {
+        const k = outrun ? clamp((gone + q) / (160 * T.DEG)) : clamp(q / 0.35), s = k * k * (3 - 2 * k);
+        const r = r0 + ((outrun ? WORK + 2 : WORK) - r0) * s;
+        points.push(keepIn(at(z.dogAt + dir * q, r)));
+      }
+      stroke(points, '#ffffff', 0.8);
+    }
+    if (p.shoulder && m.mode === 'flank') {
+      const ring = clamp(z.out, 2, 4.2), on = (part) => (z.part === part ? 0.95 : 0.4), a = (q) => z.dogAt + q * m.dir;
+      arc(ring, a(T.SHOULDER[0]), a(T.SHOULDER[1]), TINT.shoulder, 0.16, on('shoulder'));
+      arc(ring, a(T.SHOULDER[1] + 0.09), a(T.SHOULDER[1] + 0.75), TINT.head, 0.09, on('head'));
+      arc(ring, a(T.SHOULDER[0] - 0.09), a(T.SHOULDER[0] - 0.75), TINT.back, 0.09, on('back'));
+    }
+    // A straight line: him, and the sheep in front of him.
+    if (p.line && !p.goal) {
+      const a = z.dogAt + Math.PI;
+      stroke([[d.x, d.y], at(z.dogAt, 1.6)], '#fff6cf', 0.75, false);
+      stroke([at(a, 1.6), keepIn(at(a, 4.2))], '#fff6cf', 0.75);
+    }
+    // The clock: six where you stand, twelve behind the sheep.
+    if (p.clock || p.balance) {
+      const six = p.balance ? z.handlerAt : p.spot != null ? Math.PI / 2 : l.six, out = (L.runs ? WORK + 2 : WORK) + 0.55 + 0.75 * bold;
+      const names = p.balance ? [] : L.runs || !L.from && p.spot == null ? [[2, '12']] : [[2, '12'], [1, '9'], [3, '3']];
+      for (const [q, name] of names) { const [x, y] = keepIn(at(six + (q * Math.PI) / 2, out), 0.7); label(name, x, y, '#fff6cf', 0.95, 15, 700); }
+      if (p.balance) stroke([[h.x, h.y], at(z.handlerAt, 1.4)], '#fff6cf', 0.6, false);
+      if (p.balance) stroke([at(z.handlerAt + Math.PI, 1.4), at(z.handlerAt + Math.PI, z.dogOut)], '#fff6cf', 0.6, false);
+      const place = p.go || h;
+      if (!p.balance) label('6', place.x + 0.5 + 0.75 * bold, place.y, '#fff6cf', 0.95, 15, 700);
+    }
+    // Quick steps at his shoulder: the line of pressure and the way to walk.
+    if (p.press) {
+      const to = Math.atan2(d.y - h.y, d.x - h.x);
+      ctx.save();
+      ctx.translate(h.x + Math.cos(to) * 0.9, h.y + Math.sin(to) * 0.9); ctx.rotate(to); ctx.scale(bold, bold);
+      ctx.globalAlpha = 0.95; ctx.strokeStyle = ctx.fillStyle = '#fff6cf'; ctx.lineWidth = 0.2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(1, 0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(1.6, 0); ctx.lineTo(0.95, 0.38); ctx.lineTo(0.95, -0.38); ctx.fill();
+      ctx.restore();
+    } else if (p.go && !p.soft) circle(p.go.x, p.go.y);
+  }
+
+  function drawTree(t) {
+    ctx.save();
+    ctx.globalAlpha = 0.18; blob(ctx, t.x + 0.9, t.y + 0.5, 2, 1.2, 0.3, '#26301c'); ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#5b4329'; ctx.lineWidth = 0.55; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(t.x, t.y); ctx.lineTo(t.x, t.y - 1.4); ctx.stroke();
+    ctx.globalAlpha = 0.93;
+    for (const [x, y, r, c] of [[-0.8, -1.9, 1.15, '#4b6735'], [0.8, -1.8, 1.1, '#46612f'], [0, -2.7, 1.3, '#58773e'], [-0.35, -3, 0.65, '#6d8d4e']]) blob(ctx, t.x + x, t.y + y, r, r * 0.85, 0, c);
+    ctx.restore();
+  }
+
   // The outrun: where to stand, the line he should run, and the two ends of the clock.
   function drawOutrun(L) {
     const { zone: z, mind: m, lesson: l } = world, said = T.word(world), run = m.run;
@@ -818,7 +945,7 @@
       ctx.strokeStyle = '#b5442e'; ctx.lineWidth = 0.05 * bold; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo((hx + nx) / 2, (hy + ny) / 2 + 0.35, nx, ny); ctx.stroke();
     }
-    if (guides && m.mode === 'flank' && !onHisOwn() && z.part !== 'none' && z.part !== 'behind') {
+    if (guides && m.mode === 'flank' && !(two() && !world.plan.shoulder && !world.plan.press) && !onHisOwn() && z.part !== 'none' && z.part !== 'behind') {
       const along = { head: 0.6, shoulder: 0.2, back: -0.45 }[z.part];
       const px = d.x + Math.cos(d.heading) * along, py = d.y + Math.sin(d.heading) * along - 0.2;
       blob(ctx, px, py, 0.17, 0.17, 0, '#26301c'); blob(ctx, px, py, 0.12, 0.12, 0, TINT[z.part]);
@@ -842,6 +969,14 @@
     const l = world.lesson, L = T.LESSONS[l.step];
     put('title', L.free ? L.title : `${l.step + 1}. ${L.title}`);
     const say = T.word(world);
+    if (L.two) {
+      put('main', say);
+      const p = world.plan, next = L.free ? '' : p.say || '';
+      if (shown.next !== next + say) {
+        shown.next = next + say;
+        Object.values(WORDS).forEach((b) => b.classList.toggle('next', !!next && (b.dataset.word || say) === next));
+      }
+    }
     put('speak', say || T.prompt(world));
     if (shown.off !== !say) { shown.off = !say; el('speak').classList.toggle('off', !say); }
     const ask = T.canAsk(world);
@@ -873,6 +1008,7 @@
   }
 
   // ---------- frame ----------
+  const pad = () => el(two() ? 'words' : 'speak');
   const LONGEST = 'You are out of room. Walk back towards the middle, he will bring them after you.';
   function resize() {
     const W = innerWidth, H = innerHeight, sharp = devicePixelRatio || 1;
@@ -887,11 +1023,12 @@
     const wide = W > H;
     root.classList.toggle('touch', touch);
     root.classList.toggle('wide', wide);
+    root.classList.toggle('spoken', !!two()); el('words').hidden = !two();
     // The space there is for the pen, and what has to go in it.
     const need = { x: 2 * (world.pen.r + 0.6), y: 2 * (world.pen.r + world.pen.long + 0.6) };
     const fits = (w, h) => Math.min(w / need.x, h / need.y);
     let room, x = W / 2, y = H / 2;
-    const right = innerWidth - el('speak').getBoundingClientRect().left + 8;
+    const right = innerWidth - pad().getBoundingClientRect().left + 8;
     const left = parseFloat(getComputedStyle(el('lesson')).left);
     if (wide) {
       // Lesson on the left, buttons on the right, pen between them.
@@ -907,18 +1044,19 @@
       hint.textContent = LONGEST;
       const top = el('lesson').getBoundingClientRect().bottom + 4;
       hint.textContent = now;
-      const floor = el(field() && touch ? 'stick' : 'speak').getBoundingClientRect().top + (field() ? -4 : 24);
+      const floor = (field() && touch && !two() ? el('stick') : pad()).getBoundingClientRect().top + (field() ? -4 : 24);
       room = fits(W, floor - top);
       y = (top + floor) / 2;
     }
     scale = Math.max(1, room * dpr);
     ox = dpr * x; oy = dpr * y;
     bold = clamp((22 * dpr) / scale, 1, field() ? 2.4 : 1.8);
-    thick = clamp((16 * dpr) / scale, 1, 1.8); rails = null; fitted = world.pen.long;
+    thick = clamp((16 * dpr) / scale, 1, 1.8); rails = null; fitted = shape();
     drawGround();
   }
   // The pen and the field are different sizes.
-  function fit() { if (fitted !== world.pen.long) { eye = null; resize(); } }
+  const shape = () => `${world.pen.long} ${!!two()}`;
+  function fit() { if (fitted !== shape()) { eye = null; resize(); } }
   addEventListener('resize', resize);
   touch = matchMedia('(pointer: coarse)').matches;
   resize();
@@ -933,6 +1071,7 @@
     drawDust(dt);
     const cast = world.sheep.map((s, i) => ({ at: s, go: () => drawSheep(s, i) }));
     cast.push({ at: world.dog, go: () => drawDog(world.dog) });
+    if (T.LESSONS[world.lesson.step].trees) LevelTwo.TREES.forEach((t) => cast.push({ at: t, go: () => drawTree(t) }));
     cast.push({ at: world.handler, go: () => drawHandler(world.handler) });
     // On a small screen everyone is drawn a little over life size, to stay readable.
     const big = 1 + (bold - 1) * 0.35;

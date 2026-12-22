@@ -84,13 +84,33 @@
   .ask #speak, .ask #whip { visibility: hidden; }
   .ask #comeby, .ask #away { display: block; }
   #speak.down, #whip.down, #comeby.down, #away.down { background: #f3e3a8; color: #26301c; }
-  #menu { position: fixed; inset: 0; display: grid; place-items: center; background: #26301c88; touch-action: none; }
-  #menu > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: min(440px, calc(100vw - 24px)); }
+  /* Level 2: every word has its own button, and the one to say next is lit. */
+  #words {
+    position: fixed; display: grid; grid-template-columns: repeat(3, 72px); grid-auto-rows: 72px; gap: 7px;
+    right: calc(10px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+  #words button { border-radius: 50%; font-size: 15px; background: #26301cee; border: 2px solid #fbf8ec66; }
+  #words button.next { border-color: #f3e3a8; box-shadow: 0 0 0 2px #f3e3a8; }
+  #words button.down { background: #f3e3a8; color: #26301c; }
+  .wide #words { grid-template-columns: repeat(2, 72px); }
+  .wide #words [data-word="Come by"], .wide #words [data-word="Away"] { order: 1; }
+  .wide #words [data-word="Go back"] { order: 2; } .wide #words [data-word=""] { order: 3; }
+  html:not(.touch) #words { grid-template-columns: repeat(3, 80px); grid-auto-rows: 80px; }
+  html.wide:not(.touch) #words { grid-template-columns: repeat(2, 80px); }
+  .spoken #speak, .spoken #whip, .spoken #comeby, .spoken #away { visibility: hidden; }
+  @media (hover: hover) { #words button:hover { border-color: #fff; background: #3b4a2b; } }
+  #menu { position: fixed; inset: 0; display: grid; place-items: center; background: #26301cd0; touch-action: none; }
+  #menu > div {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; box-sizing: border-box; width: min(464px, 100vw); padding: 10px 12px;
+    max-height: 100vh; max-height: 100dvh; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+  }
+  #menu h2 { grid-column: 1 / -1; margin: 8px 0 0; font: 700 16px/1.2 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: #fbf8ec; }
+  #menu button { touch-action: pan-y; }
   #menu button { min-height: 44px; padding: 4px 12px; border-radius: 8px; background: #26301c; }
-  #menu [data-do=resume] { background: #f3e3a8; color: #26301c; }
+  #menu [data-do=resume] { background: #f3e3a8; color: #26301c; position: sticky; top: 0; z-index: 1; }
   #menu [data-step] { text-align: left; font-size: 15px; background: #26301cdd; }
   @media (orientation: landscape) {
-    #menu > div { grid-template-columns: repeat(4, 1fr); width: min(780px, calc(100vw - 24px)); }
+    #menu > div { grid-template-columns: repeat(4, 1fr); width: min(804px, 100vw); }
   }
   #menu [data-step][aria-current] { box-shadow: inset 0 0 0 2px #f3e3a8; }
   #card { position: fixed; inset: 0; display: grid; place-items: center; background: #26301c66; touch-action: none; }
@@ -103,16 +123,25 @@
   #card-text.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 64px), #0000); mask-image: linear-gradient(#000 calc(100% - 64px), #0000); }
   #card p { margin: 0; }
   #card h2 { margin: 0 0 4px; font-size: 22px; font-weight: 700; line-height: 1.25; }
-  #card h3 { margin: 14px 0 0; font-size: 14px; font-weight: 600; color: #d5d9c4; }
   #card #card-won { color: #f3e3a8; font-weight: 600; }
   #card ul { list-style: none; margin: 0; padding: 0; font-size: 15px; line-height: 1.35; }
-  #card li { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; margin-top: 8px; }
+  /* What to do, point by point, and last the one thing to avoid. */
+  #card #card-why { color: #d5d9c4; }
+  #card #card-points { display: block; margin-top: 14px; font-size: 17px; }
+  #card-points li { position: relative; padding-left: 24px; margin-top: 10px; }
+  #card-points li::before { content: ''; position: absolute; left: 4px; top: .42em; width: 8px; height: 8px; border-radius: 50%; background: #f3e3a8; }
+  #card-points b { font-weight: 700; color: #fff; }
+  #card-points li.avoid { margin-top: 14px; }
+  #card-points li.avoid::before { content: '✕'; left: 1px; top: 0; width: auto; height: auto; background: none; color: #ffb766; font-weight: 700; }
+  #card-points li.avoid b { color: #ffb766; }
+  #card-marks li { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; margin-top: 8px; }
   #card svg { width: 44px; height: 32px; border-radius: 4px; background: #7f9a5b; }
   #card-go { flex: none; min-height: 48px; margin-top: 16px; border-radius: 8px; background: #f3e3a8; color: #26301c; }
   @media (orientation: landscape) and (max-height: 480px) {
     #card > div { width: min(680px, calc(100vw - 24px)); padding: 12px 16px; font-size: 15px; }
-    #card ul { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
-    #card h3 { margin-top: 8px; } #card-go { margin-top: 10px; min-height: 44px; }
+    #card-marks { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+    #card #card-points { margin-top: 8px; font-size: 15px; } #card-points li, #card-points li.avoid { margin-top: 5px; }
+    #card-go { margin-top: 10px; min-height: 44px; }
   }
   @media (max-height: 600px) { #menu > div { gap: 5px 8px; } }
 </style>
@@ -133,25 +162,34 @@
   <button id="comeby" type="button" data-key="C">Come by</button>
   <button id="away" type="button" data-key="A">Away</button>
 </div>
+<div id="words" hidden>
+  <button type="button" data-word="Come here" data-key="H">Come here</button>
+  <button type="button" data-word="Good boy" data-key="E">Good boy</button>
+  <button type="button" data-word="Go back" data-key="W">Go back</button>
+  <button type="button" data-word="Come by" data-key="C">Come by</button>
+  <button type="button" data-word="Away" data-key="A">Away</button>
+  <button type="button" data-word="" id="main" data-key="Space">Walk up</button>
+</div>
 <div id="menu" role="dialog" aria-modal="true" aria-label="Paused. Choose a lesson" hidden><div>
   <button type="button" data-do="resume" data-key="Esc">Keep going</button>
   <button type="button" id="again" data-do="again" data-key="R">Repeat lesson</button>
   <button type="button" data-do="guides" data-key="G">Hide guide lines</button>
   <button type="button" data-do="key">What the lines mean</button>
 </div></div>
-<div id="card" role="dialog" aria-modal="true" aria-labelledby="card-title" aria-describedby="card-why" hidden><div>
+<div id="card" role="dialog" aria-modal="true" aria-labelledby="card-title" aria-describedby="card-why card-points" hidden><div>
   <div id="card-text" tabindex="-1">
     <p id="card-won">Well done!</p>
     <h2 id="card-title"></h2>
     <p id="card-why"></p>
-    <h3 id="card-lines">On the ground</h3>
+    <ul id="card-points"></ul>
     <ul id="card-marks"></ul>
   </div>
   <button id="card-go" type="button">Start</button>
 </div></div>
 <!-- Raise v with each release, so phones do not mix new and cached files. -->
-<script src="sim.js?v=12"></script>
-<script src="training.js?v=12"></script>
-<script src="game.js?v=12"></script>
+<script src="sim.js?v=13"></script>
+<script src="training.js?v=13"></script>
+<script src="level2.js?v=13"></script>
+<script src="game.js?v=13"></script>
 </body>
 </html>

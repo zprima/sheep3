@@ -62,6 +62,9 @@
     return {
       time: 0,
       pen: { r: PEN, long: 0 },
+      trust: 1,               // how much sheep make for the handler: 0 while they are driven away from them
+      calm: 1,                // below 1, sheep that know the work let a dog pass a little closer
+      drift: 0,               // sheep on the move edge off sideways by this much, m/s to the right of their way
       parked: false,          // settled to graze where they are, rather than staying by the handler
       dog: {
         x: 0, y: 10, vx: 0, vy: 0, speed: 0, heading: -Math.PI / 2,
@@ -121,9 +124,10 @@
     const unseen = offNose > SHEEP.blindAngle && dog.speed < 3 && s.fear < 0.2;
     let zone = (SHEEP.flight + SHEEP.flightFear * s.fear + SHEEP.flightClosing * closing) * s.nerve;
     if (s.mode === 'flee') zone *= SHEEP.flightKeep;
-    zone *= 1 - HANDLER.comfort * clamp(1 - (toHandler(s, w) - 2) / 3);   // braver beside a person
+    zone *= 1 - HANDLER.comfort * w.trust * clamp(1 - (toHandler(s, w) - 2) / 3);   // braver beside a person
     zone *= 1 - 0.4 * clamp((dog.still - 1.5) / 5);     // a dog that stays down takes the pressure off
     if (unseen) zone *= 0.55;
+    zone *= w.calm;
     return { ax, ay, dist, unseen, press: clamp((zone - dist) / (zone - 1.3)) };
   }
 
@@ -135,7 +139,7 @@
 
   function pickAmble(s, w, centre) {
     // A few steps to fresh grass; further if the others have drifted off.
-    if (w.handler && !w.parked) centre = w.handler;        // dog-broke sheep drift back to the person
+    if (w.handler && !w.parked && w.trust) centre = w.handler;        // dog-broke sheep drift back to the person
     const apart = Math.hypot(centre.x - s.x, centre.y - s.y);
     for (let i = 0; i < 12; i++) {
       const a = rand(-Math.PI, Math.PI), r = rand(0.8, 2.4);
@@ -175,7 +179,7 @@
 
     // Under pressure they make for the person, going round the dog if it is in the way.
     if (w.handler) {
-      const hd = toHandler(s, w), pull = HANDLER.pull * clamp((hd - 1.6) / 3);
+      const hd = toHandler(s, w), pull = HANDLER.pull * w.trust * clamp((hd - 1.6) / 3);
       const a = rejoinDir(s, seen, w.handler);
       vx += Math.cos(a) * pull; vy += Math.sin(a) * pull;
     }
@@ -336,6 +340,7 @@
     s.vy = Math.sin(s.heading) * s.speed;
     s.x += s.vx * dt;
     s.y += s.vy * dt;
+    if (w.drift && s.speed > 0.8) { s.x -= (s.vy / s.speed) * w.drift * dt; s.y += (s.vx / s.speed) * w.drift * dt; }
     s.gait += s.speed * dt * 3.6;
     s.headYaw += (yaw - s.headYaw) * Math.min(1, 6 * dt);
     s.headDown += (down - s.headDown) * Math.min(1, 5 * dt);
