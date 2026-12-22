@@ -137,6 +137,38 @@ function player(w) {
     else if (word === 'Leash on') say = true;
     else if (Math.abs(z.offset) < 0.8) { tx = w.dog.x; ty = w.dog.y; } else at(z.dogAt, 3);
   }
+  else if (L === 'Same work, more room') {
+    if (l.lapped) reward(4);
+    else if (m.mode === 'down') send(1); else { follow(); say = word === 'Good boy' && !m.thanked; }
+  } else if (T.LESSONS[l.step].outrun) {
+    const plan = T.LESSONS[l.step].outrun[l.rep], run = m.run, home = () => { tx = T.HOME.x; ty = T.HOME.y; };
+    if (m.mode === 'bring') { home(); say = D(z.c.x - T.HOME.x, z.c.y - T.HOME.y) < 5.5; }
+    else if (m.mode === 'down') {
+      if (l.gathered) { home(); say = word === 'Walk up'; }
+      else if (!l.sent) {
+        const dir = plan.other ? -l.lastDir : 1, side = plan.stand > 5 ? 1.3 : 1;
+        tx = z.c.x + dir * side; ty = z.c.y + Math.min(plan.stand, 25);     // to the right of him for come by
+        say = word === (dir > 0 ? 'Come by' : 'Away');
+      }
+    } else if (!run && l.gathered) lie();
+    else if (!run || run.bad) { at(z.dogAt + m.dir * 0.5, 3); whip = !m.startled; say = m.startled > 0; }
+    else if (word === 'Lie down') { say = true; home(); }
+    else if (run.turned > 1.7) home();
+    else if (plan.stand < 5) { follow(); say = word === 'Good boy' && !m.thanked; whip = run.cut > 0.25; }
+    else { say = word === 'Good boy' && !m.thanked; whip = run.cut > 0.25; }
+  }
+  else if (T.LESSONS[l.step].voice) {
+    const calls = T.LESSONS[l.step].voice.calls, ring = () => at(z.dogAt, 2.9), name = (q) => (q > 0 ? 'Come by' : 'Away');
+    if (m.mode === 'bring') say = true;
+    else if (m.mode === 'flank') { follow(); say = m.asked && !m.wrong && !m.thanked ? 'Good boy' : true; whip = z.dogOut < 6 && !m.startled; }
+    else if (z.part === 'behind' || z.out < 0.6) ring();
+    else if (l.puzzled && !calls) { at(z.dogAt - l.puzzled * 0.6, 2.9); if (z.offset * l.puzzled < -0.43) say = name(l.puzzled); }
+    else {
+      ring();
+      const next = calls ? (/“(Come by|Away)”/.exec(T.hint(w)) || [])[1] : name(l.alone[1] ? -1 : 1);
+      if (Math.abs(z.offset) < 0.22 && next) say = next;
+    }
+  }
   whip = m.mode === 'flank' && (whip || z.dogOut < 5) && w.time - w.whip.crackAt > 1.5;
   const dx = tx - h.x, dy = ty - h.y;
   return {
@@ -145,63 +177,128 @@ function player(w) {
       y: Math.abs(dy) > 0.2 && Math.abs(dy) > 0.4 * Math.abs(dx) ? Math.sign(dy) : 0,
       whip,
     },
-    say: say && !whip,
+    say: !whip && say,
   };
 }
 {
   const runs = many(() => {
     const w = T.create(); let cool = 0, t = 0;
-    for (; t < 240 && w.lesson.step < T.LESSONS.length - 1; t += DT) {
-      const p = player(w), say = p.say && cool <= 0;
+    for (; t < 500 && !T.LESSONS[w.lesson.step].free; t += DT) {
+      const p = player(w), say = cool <= 0 && p.say;
       cool = say ? 0.6 : cool - DT;
       T.step(w, p.i, say, DT);
     }
     return t;
   }, 30);
-  const ok = runs.filter((t) => t < 240).length;
+  const ok = runs.filter((t) => t < 500).length;
   check('following the hints finishes the session', `${ok} of 30`, ok === 30, '30 of 30');
-  check('  time taken', mean(runs).toFixed(0) + ' s', mean(runs) < 150, 'under 150');
+  check('  time taken', mean(runs).toFixed(0) + ' s', mean(runs) < 300, 'under 300');
   const idle = many(() => { const w = T.create(1); T.step(w, { x: -1, y: 0 }, false, DT); for (let t = 0; t < 40; t += DT) T.step(w, t < 0.4 ? { x: -1, y: 0 } : STAY, t > 0.5 && w.lesson.step <= 1, DT); return w.lesson.step; });
   check('sending him and standing still gets no further than lesson', Math.max(...idle) + 1, Math.max(...idle) <= 2, '3');
+}
+// The outrun: a green dog cuts in unless he is held out; later he keeps his own line
+{
+  const send = (step, rep = 0) => {
+    const w = T.create(step, rep); w.lesson.lastDir = -1; w.handler.x += 1.3;
+    T.step(w, STAY, false, DT); T.step(w, STAY, true, DT);
+    return w;
+  };
+  const alone = (step, rep) => many(() => {
+    const w = send(step, rep); let near = 99;
+    for (let t = 0; t < 12 && w.mind.run && !w.mind.run.bad; t += DT) { T.step(w, STAY, false, DT); near = Math.min(near, w.zone.dogOut); }
+    return near;
+  });
+  const at = (title) => T.LESSONS.findIndex((L) => L.title === title);
+  const green = mean(alone(at('The first outrun'))), half = mean(alone(at('Closer to him'))), done = mean(alone(at('From your feet')));
+  check('outrun with no help, closest: first, halfway, finished', `${green.toFixed(1)}, ${half.toFixed(1)}, ${done.toFixed(1)} m`, green < T.PRESSURE && half > green && done > half && done > 9, 'wider each time, first one inside 6.5');
+  const again = many(() => {                              // it goes wrong, and following the hints puts it right
+    const step = at('The first outrun'), w = send(step); let t = 0, cool = 0, wrong = false;
+    for (; t < 90 && w.lesson.step === step; t += DT) {
+      if (!wrong) { T.step(w, STAY, false, DT); wrong = !!(w.mind.run && w.mind.run.bad); continue; }
+      const p = player(w), say = cool <= 0 && p.say;
+      cool = say ? 0.6 : cool - DT;
+      T.step(w, p.i, say, DT);
+    }
+    return wrong && t < 90;
+  });
+  check('  a spoilt outrun is started over and finished', again.filter(Boolean).length, again.every(Boolean), '40 of 40');
+  const still = T.create(at('From your feet')); still.handler.y = 17;
+  for (let t = 0; t < 3; t += DT) T.step(still, { x: 0, y: 1 }, false, DT);
+  check('  and you step round him', still.handler.y.toFixed(1), still.handler.y > 21, 'past him, over 21');
+  check('  walking into a lying dog does not move him', Math.hypot(still.dog.x, still.dog.y - 20).toFixed(1) + ' m', Math.hypot(still.dog.x, still.dog.y - 20) < 0.3, '0');
+}
+// The words: he learns them by praise, and what the body says comes first
+{
+  const lesson = T.LESSONS.findIndex((L) => L.title === 'Say the word first');
+  const ask = (dir, knows, offset = 0) => {
+    const w = T.create(lesson); w.lesson.knows = { 1: knows, [-1]: knows };
+    const a = w.zone.dogAt + (offset * Math.PI) / 180;
+    w.handler.x = w.zone.c.x + Math.cos(a) * 3; w.handler.y = w.zone.c.y + Math.sin(a) * 3;
+    T.step(w, STAY, false, DT); T.step(w, STAY, dir > 0 ? 'Come by' : 'Away', DT);
+    return w;
+  };
+  const both = (fn) => many(() => fn(1)).concat(many(() => fn(-1))), all = (list) => list.filter(Boolean).length;
+  const fresh = all(both((q) => ask(q, 0).mind.mode === 'down'));
+  check('word alone, before he knows it: he stays, puzzled', fresh, fresh === 80, '80 of 80');
+  const helped = all(both((q) => { const m = ask(q, 0, -q * 30).mind; return m.mode === 'flank' && m.dir === q && !m.wrong; }));
+  check('word and body together: he goes right', helped, helped === 80, '80 of 80');
+  const crossed = all(both((q) => { const m = ask(q, 1, q * 30).mind; return m.dir === -q && m.wrong; }));
+  check('word against body: he follows the body', crossed, crossed === 80, '80 of 80');
+  const told = all(both((q) => ask(q, 0).advice.text.startsWith('He does not know it yet')));
+  check('puzzled: the hint says what to do at once', told, told === 80, '80 of 80');
+  const other = all(many(() => {
+    const w = T.create(lesson + 1); w.lesson.knows = { 1: 1, [-1]: 1 };
+    T.step(w, STAY, false, DT); T.step(w, STAY, w.advice.text.includes('Away') ? 'Come by' : 'Away', DT);
+    return w.advice.text.includes('but you were asked for') && w.lesson.right === 0;
+  }));
+  check('words alone, the other word: the hint says so', other, other === 40, '40 of 40');
+  const known = all(both((q) => { const m = ask(q, 1).mind; return m.mode === 'flank' && m.dir === q; }));
+  check('word alone, once he knows it: he goes right', known, known === 80, '80 of 80');
+  const stopped = all(both((q) => {
+    const w = ask(q, 1, q * 30); for (let t = 0; t < 1; t += DT) T.step(w, STAY, false, DT);
+    const no = T.word(w) === 'No'; T.step(w, STAY, true, DT); T.step(w, STAY, false, DT); T.step(w, STAY, true, DT);
+    return no && w.mind.mode === 'down';
+  }));
+  check('wrong way: “No”, then “Lie down” stops him', stopped, stopped === 80, '80 of 80');
 }
 // A player who loses him: stands still until he is in tight, then does as told
 {
   const back = many(() => {
     const w = T.create(); let cool = 0, t = 0, lost = 0;
-    for (; t < 240 && w.lesson.step < T.LESSONS.length - 1; t += DT) {
+    for (; t < 500 && !T.LESSONS[w.lesson.step].free; t += DT) {
       if (w.lesson.step === 2 && w.lesson.progress > 0.1 && lost < 6) { lost += DT; T.step(w, STAY, false, DT); continue; }
-      const p = player(w), say = p.say && cool <= 0;
+      const p = player(w), say = cool <= 0 && p.say;
       cool = say ? 0.6 : cool - DT;
       T.step(w, p.i, say, DT);
     }
     return t;
   }, 30);
-  const ok = back.filter((t) => t < 240).length;
+  const ok = back.filter((t) => t < 500).length;
   check('after losing him, following the hints still finishes', `${ok} of 30`, ok === 30, '30 of 30');
-  check('  time taken', mean(back).toFixed(0) + ' s', mean(back) < 150, 'under 150');
+  check('  time taken', mean(back).toFixed(0) + ' s', mean(back) < 300, 'under 300');
 }
 // People react late and aim roughly. They should get through too.
 {
   const slow = (lag, beat, shake) => {
     const w = T.create(), queue = []; let t = 0, next = 0, cool = 0, input = STAY, short = 0, shownAt = 0, text = '', step = 0;
-    for (; t < 400 && w.lesson.step < T.LESSONS.length - 1; t += DT) {
+    for (; t < 900 && !T.LESSONS[w.lesson.step].free; t += DT) {
       if (t >= next) {
         next = t + beat * (0.7 + Math.random() * 0.6);
         const p = player(w), a = Math.atan2(p.i.y, p.i.x) + (Math.random() - 0.5) * 2 * shake, go = p.i.x || p.i.y ? 1 : 0;
         queue.push({ at: t + lag, x: Math.cos(a) * go, y: Math.sin(a) * go, whip: p.i.whip, say: p.say });
       }
       let say = false;
-      while (queue.length && queue[0].at <= t) { input = queue.shift(); if (input.say && t > cool) { say = true; cool = t + 0.8; } }
+      while (queue.length && queue[0].at <= t) { input = queue.shift(); if (input.say && t > cool) { say = input.say; cool = t + 0.8; } }
       T.step(w, input, say, DT);
       if (w.advice.text !== text) {
-        if (text && t - shownAt < 1.7 && w.lesson.step === step && step > 0) short++;
+        if (text && t - shownAt < 1.7 && w.lesson.step === step && step > 0 && !(w.time - (w.reset ?? -9) < 1) && !(w.said && w.time - w.said.at < 1)) { short++; if (process.env.TRACE) console.log('   short:', step, text, '>', w.advice.text); };
         text = w.advice.text; shownAt = t; step = w.lesson.step;
       }
     }
     return { t, short };
   };
   for (const [name, ...how] of [['average', 0.35, 0.3, 0.35], ['slow', 0.55, 0.5, 0.5]]) {
-    const r = many(() => slow(...how), 40), ok = r.filter((x) => x.t < 400).length;
+    const r = many(() => slow(...how), 40), ok = r.filter((x) => x.t < 900).length;
     check(`${name} player finishes the session`, `${ok} of 40, about ${mean(r.map((x) => x.t)).toFixed(0)} s`, ok === 40, '40 of 40');
     check('  hints gone before they can be read', r.reduce((n, x) => n + x.short, 0), r.every((x) => !x.short), '0');
   }
@@ -219,18 +316,19 @@ function player(w) {
       Object.assign(w.handler, spot(13)); Object.assign(w.dog, spot(13));
       Object.assign(w.mind, { mode: ['down', 'flank', 'bring'][Math.floor(R(0, 3))], dir: Math.random() < 0.5 ? 1 : -1, radius: R(2.4, 9.6), grace: 0, head: 0, behind: 0, asked: 0 });
       w.lesson.lastDir = Math.random() < 0.5 ? 1 : -1;
+      w.lesson.sent = true;                           // before he is sent, he is always at his starting place
       T.step(w, STAY, false, DT);
       if (w.lesson.step === step) return w;
     }
     return null;                                      // this lesson is won by every start tried
   };
-  T.LESSONS.slice(0, -1).forEach((L, step) => {
+  T.LESSONS.filter((L) => !L.free).forEach((L, step) => {
     let slow = 0, stuck = 0, blank = 0;
     for (let i = 0; i < 100; i++) {
       const w = mess(step); let t = 0, cool = 0;
       for (; w && t < 120 && w.lesson.step === step; t += DT) {
         if (!T.hint(w)) blank++;
-        const p = player(w), say = p.say && cool <= 0;
+        const p = player(w), say = cool <= 0 && p.say;
         cool = say ? 0.6 : cool - DT;
         T.step(w, p.i, say, DT);
       }
@@ -242,5 +340,15 @@ function player(w) {
     if (j.lesson.step !== step) check(`  jumping to: ${L.title}`, 'skipped past', false, 'stays there');
   });
 }
+// Free practice, in the pen and in the field, never ends by itself
+T.LESSONS.forEach((L, step) => {
+  if (!L.free) return;
+  const kept = many(() => {
+    const w = T.create(); T.goTo(w, step);
+    for (let t = 0; t < 40; t += DT) T.step(w, { x: Math.sin(t), y: Math.cos(t * 0.7), whip: t % 9 < 0.2 }, t % 2 < DT, DT);
+    return w.lesson.step === step && w.pen.long > 0 === !!L.field && !!T.hint(w);
+  }, 10);
+  check(L.title + ', stays open', kept.filter(Boolean).length, kept.every(Boolean), '10 of 10');
+});
 console.log(failed ? `\n${failed} failed` : '\nAll passed');
 process.exitCode = failed ? 1 : 0;

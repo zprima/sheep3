@@ -1,5 +1,6 @@
 // Simulation only: no drawing, no DOM. Units are metres, seconds and radians.
-// The pen is centred on (0, 0).
+// The pen is centred on (0, 0). A field is a pen stretched north to south: round ends of
+// radius r, with straight sides reaching `long` either way from the middle.
 (function () {
   'use strict';
 
@@ -36,6 +37,12 @@
   const rand = (a, b) => a + Math.random() * (b - a);
   const turnTo = (a, target, max) => a + clamp(wrap(target - a), -max, max);
 
+  // How far inside the fence a point is, and which way is out.
+  function fence(w, x, y) {
+    const { r, long } = w.pen, oy = y - clamp(y, -long, long), d = Math.hypot(x, oy) || 0.001;
+    return { gap: r - d, ux: x / d, uy: oy / d };
+  }
+
   function makeSheep(x, y, nerve) {
     return {
       x, y, vx: 0, vy: 0, speed: 0, heading: rand(-Math.PI, Math.PI),
@@ -54,6 +61,8 @@
   function createWorld() {
     return {
       time: 0,
+      pen: { r: PEN, long: 0 },
+      parked: false,          // settled to graze where they are, rather than staying by the handler
       dog: {
         x: 0, y: 10, vx: 0, vy: 0, speed: 0, heading: -Math.PI / 2,
         held: 0, still: 0, crouch: 0, gait: 0, headYaw: 0,
@@ -126,14 +135,14 @@
 
   function pickAmble(s, w, centre) {
     // A few steps to fresh grass; further if the others have drifted off.
-    if (w.handler) centre = w.handler;        // dog-broke sheep drift back to the person
+    if (w.handler && !w.parked) centre = w.handler;        // dog-broke sheep drift back to the person
     const apart = Math.hypot(centre.x - s.x, centre.y - s.y);
     for (let i = 0; i < 12; i++) {
       const a = rand(-Math.PI, Math.PI), r = rand(0.8, 2.4);
       const pull = apart > 4 ? 0.6 : 0.1;
       const x = s.x + (centre.x - s.x) * pull + Math.cos(a) * r;
       const y = s.y + (centre.y - s.y) * pull + Math.sin(a) * r;
-      if (Math.hypot(x, y) < PEN - 1.6 && Math.hypot(x - w.dog.x, y - w.dog.y) > SHEEP.flight * s.nerve + 1
+      if (fence(w, x, y).gap > 1.6 && Math.hypot(x - w.dog.x, y - w.dog.y) > SHEEP.flight * s.nerve + 1
           && !(w.handler && Math.hypot(x - w.handler.x, y - w.handler.y) < 1.5)) {
         s.tx = x; s.ty = y;
         return true;
@@ -182,9 +191,8 @@
     }
 
     // Fence: turn along it instead of running into it, and commit to a side.
-    const r = Math.hypot(s.x, s.y) || 0.001;
-    const ux = s.x / r, uy = s.y / r, tx = -uy, ty = ux;
-    const gap = PEN - SHEEP_R - r;
+    const edge = fence(w, s.x, s.y), { ux, uy } = edge, tx = -uy, ty = ux;
+    const gap = edge.gap - SHEEP_R;
     const wall = clamp(1 - gap / 3);
     const awaySide = seen.ax * tx + seen.ay * ty;
     if (wall > 0.25) {
@@ -303,7 +311,7 @@
       // Squares up to the dog and sidles back to its mates.
       if (apart > 3.2) {
         dir = Math.atan2(centre.y - s.y, centre.x - s.x); want = 0.9;
-      } else if (w.handler && toHandler(s, w) > 3.5) {
+      } else if (w.handler && !w.parked && toHandler(s, w) > 3.5) {
         dir = rejoinDir(s, seen, w.handler); want = 1.1;      // unsure: stay by the person
       } else {
         dir = toDog; turn = 1.6;
@@ -341,11 +349,10 @@
     b.x += (dx / d) * push * (1 - shareA); b.y += (dy / d) * push * (1 - shareA);
   }
 
-  function keepInside(b, radius) {
-    const r = Math.hypot(b.x, b.y), max = PEN - radius;
-    if (r <= max) return;
-    const ux = b.x / r, uy = b.y / r;
-    b.x = ux * max; b.y = uy * max;
+  function keepInside(w, b, radius) {
+    const { gap, ux, uy } = fence(w, b.x, b.y);
+    if (gap >= radius) return;
+    b.x -= ux * (radius - gap); b.y -= uy * (radius - gap);
     const out = b.vx * ux + b.vy * uy;
     if (out > 0) {
       b.vx -= ux * out; b.vy -= uy * out;
@@ -363,11 +370,18 @@
       separate(w.dog, f[i], DOG_R + SHEEP_R, 0.6);
       if (w.handler) separate(w.handler, f[i], HANDLER_R + SHEEP_R, 0.15);
     }
-    if (w.handler) separate(w.handler, w.dog, HANDLER_R + DOG_R, 0);
-    for (const s of f) keepInside(s, SHEEP_R);
-    keepInside(w.dog, DOG_R);
-    if (w.handler) keepInside(w.handler, HANDLER_R);
+    if (w.handler) {
+      const h = w.handler, d = w.dog, dx = h.x - d.x, dy = h.y - d.y, q = Math.hypot(dx, dy) || 0.001;
+      if (d.planted && q < HANDLER_R + DOG_R && h.vx * dx + h.vy * dy < 0) {       // step round a dog lying in the way
+        const side = -dy * h.vx + dx * h.vy >= 0 ? 1 : -1;
+        h.x -= (dy / q) * side * 2 * dt; h.y += (dx / q) * side * 2 * dt;
+      }
+      separate(h, d, HANDLER_R + DOG_R, d.planted ? 1 : 0);
+    }
+    for (const s of f) keepInside(w, s, SHEEP_R);
+    keepInside(w, w.dog, DOG_R);
+    if (w.handler) keepInside(w, w.handler, HANDLER_R);
   }
 
-  globalThis.Sim = { PEN, createWorld, step, clamp, wrap, turnTo, flockCentre };
+  globalThis.Sim = { PEN, createWorld, step, fence, clamp, wrap, turnTo, flockCentre };
 })();

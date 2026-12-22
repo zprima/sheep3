@@ -55,7 +55,7 @@
   }
   button:focus-visible { outline: 3px solid #f3e3a8; outline-offset: 2px; }
   #more { position: absolute; top: 2px; right: 2px; width: 46px; height: 46px; background: none; pointer-events: auto; font-size: 24px; }
-  #stick, #speak, #whip { position: fixed; border-radius: 50%; }
+  #stick, #speak, #whip, #comeby, #away { position: fixed; border-radius: 50%; }
   #stick {
     left: calc(20px + env(safe-area-inset-left)); bottom: calc(18px + env(safe-area-inset-bottom));
     width: 104px; height: 104px; box-sizing: border-box; border: 2px solid #fbf8ec88; background: #26301c33; pointer-events: none;
@@ -73,16 +73,23 @@
     width: 68px; height: 68px; background: #26301ccc; border: 2px solid #fbf8ec88;
   }
   .wide #whip { right: calc(26px + env(safe-area-inset-right)); bottom: calc(120px + env(safe-area-inset-bottom)); }
-  #speak.down, #whip.down { background: #f3e3a8; color: #26301c; }
+  #comeby, #away {
+    display: none; bottom: calc(16px + env(safe-area-inset-bottom)); width: 84px; height: 84px;
+    background: #26301cee; border: 2px solid #f3e3a8;
+  }
+  #comeby { right: calc(110px + env(safe-area-inset-right)); }
+  #away { right: calc(14px + env(safe-area-inset-right)); }
+  .wide #comeby { right: calc(14px + env(safe-area-inset-right)); bottom: calc(112px + env(safe-area-inset-bottom)); }
+  .ask #speak, .ask #whip { visibility: hidden; }
+  .ask #comeby, .ask #away { display: block; }
+  #speak.down, #whip.down, #comeby.down, #away.down { background: #f3e3a8; color: #26301c; }
   #menu { position: fixed; inset: 0; display: grid; place-items: center; background: #26301c88; touch-action: none; }
   #menu > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: min(440px, calc(100vw - 24px)); }
   #menu button { min-height: 44px; padding: 4px 12px; border-radius: 8px; background: #26301c; }
-  #menu [data-do=resume] { grid-column: 1 / -1; background: #f3e3a8; color: #26301c; }
+  #menu [data-do=resume] { background: #f3e3a8; color: #26301c; }
   #menu [data-step] { text-align: left; font-size: 15px; background: #26301cdd; }
-  #menu [data-do=key] { grid-column: 1 / -1; }
   @media (orientation: landscape) {
-    #menu > div { grid-template-columns: 1fr 1fr 1fr; width: min(640px, calc(100vw - 24px)); }
-    #menu [data-do=resume], #menu [data-do=key] { grid-column: auto; }
+    #menu > div { grid-template-columns: repeat(4, 1fr); width: min(780px, calc(100vw - 24px)); }
   }
   #menu [data-step][aria-current] { box-shadow: inset 0 0 0 2px #f3e3a8; }
   #card { position: fixed; inset: 0; display: grid; place-items: center; background: #26301c66; touch-action: none; }
@@ -106,6 +113,7 @@
     #card ul { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
     #card h3 { margin-top: 8px; } #card-go { margin-top: 10px; min-height: 44px; }
   }
+  @media (max-height: 600px) { #menu > div { gap: 5px 8px; } }
   #menu button::first-letter { text-transform: uppercase; }
 </style>
 </head>
@@ -116,12 +124,14 @@
   <button id="more" type="button" aria-label="Pause and choose a lesson">⋯</button>
   <p id="hint" aria-live="polite"></p>
   <div id="bar"><i></i></div>
-  <p id="keys"><span><b>Arrows</b> walk</span><span><b>Space</b> <b id="say"></b></span><span><b>W</b> whip</span><span><b>G</b> guide lines</span><span><b>R</b> <span class="again">repeat lesson</span></span><span><b>N</b> next</span><span><b>B</b> back</span><span><b>1–9</b> pick lesson</span></p>
+  <p id="keys"><span><b>Arrows</b> walk</span><span><b>Space</b> <b id="say"></b></span><span id="words" hidden><b>C</b> “Come by” &nbsp;<b>A</b> “Away”</span><span><b>W</b> whip</span><span><b>G</b> guide lines</span><span><b>R</b> <span class="again">repeat lesson</span></span><span><b>N</b> next</span><span><b>B</b> back</span><span><b>1–9</b> pick lesson</span></p>
 </section>
 <div id="touch">
   <div id="stick" aria-hidden="true"><i></i></div>
   <button id="whip" type="button">Whip</button>
   <button id="speak" type="button"></button>
+  <button id="comeby" type="button">Come by</button>
+  <button id="away" type="button">Away</button>
 </div>
 <div id="menu" role="dialog" aria-modal="true" aria-label="Paused. Choose a lesson" hidden><div>
   <button type="button" data-do="resume">Keep going</button>
@@ -140,8 +150,8 @@
   <button id="card-go" type="button">Start</button>
 </div></div>
 <!-- Raise v with each release, so phones do not mix new and cached files. -->
-<script src="sim.js?v=5"></script>
-<script src="training.js?v=5"></script>
-<script src="game.js?v=5"></script>
+<script src="sim.js?v=8"></script>
+<script src="training.js?v=8"></script>
+<script src="game.js?v=8"></script>
 </body>
 </html>

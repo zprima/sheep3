@@ -2,7 +2,7 @@
 // decisions in training.js.
 (function () {
   'use strict';
-  const { PEN, clamp } = Sim;
+  const { fence, clamp } = Sim;
   const T = Training;
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
@@ -12,15 +12,17 @@
   const LIFT = 0.45;        // screen metres "up" per metre of height
 
   let scale = 30, ox = 0, oy = 0, dpr = 1;
-  let bold = 1;             // guide lines get thicker as the pen gets smaller
+  let bold = 1, thick = 1;  // guide lines and rails get thicker as the pen gets smaller
+  let fitted = 0;
   let world = T.create();
-  let guides = true, saying = false, touch = false;
+  let guides = true, saying = false, touch = false;     // saying: true, or one of the side commands
+  let askable = 0;
   const jump = (step) => {
     const same = step === world.lesson.step;
-    T.goTo(world, step); eye = null; el('menu').hidden = true;
+    T.goTo(world, step); eye = null; fit(); el('menu').hidden = true;
     if (same) closeCard(); else openCard(world.lesson.step);
   };
-  const again = () => jump(world.lesson.step === T.LESSONS.length - 1 ? 0 : world.lesson.step);
+  const again = () => jump(T.LESSONS[world.lesson.step].free ? 0 : world.lesson.step);
   const dust = [];
 
   // ---------- input ----------
@@ -38,6 +40,7 @@
     }
     if (!el('menu').hidden) { if (e.key === 'Escape') el('menu').hidden = true; return; }     // its buttons need the keys
     if (e.key === ' ') { e.preventDefault(); if (!e.repeat) saying = true; return; }
+    if ('ca'.includes(e.key.toLowerCase()) && voiced()) { if (!e.repeat) saying = e.key.toLowerCase() === 'c' ? 'Come by' : 'Away'; return; }
     if (e.key.toLowerCase() === 'w') { whipKey = true; pressedAt.w = pressedAt.w && e.repeat ? pressedAt.w : performance.now(); return; }
     if (!e.repeat && e.key.toLowerCase() === 'g') guides = !guides;
     if (!e.repeat && e.key.toLowerCase() === 'r') again();          // after the last lesson, a new session
@@ -111,6 +114,12 @@
     b.addEventListener('click', (e) => { if (e.detail === 0) { press(); release(); } });
   }
   button(el('speak'), () => { saying = true; });
+  // While he waits for a word, both words take the place of the whip and the command button.
+  // They wait a moment, so a double tap on “Lie down” does not send him straight off again.
+  const voiced = () => !!T.LESSONS[world.lesson.step].voice;
+  const askFor = (said) => () => { if (performance.now() - askable > 450) saying = said; };
+  button(el('comeby'), askFor('Come by'));
+  button(el('away'), askFor('Away'));
   button(el('whip'), () => { whipKey = true; pressedAt.w = performance.now(); }, () => { whipKey = false; });
 
   // The menu pauses the game, so the dog does not run on while you read.
@@ -118,7 +127,7 @@
   T.LESSONS.forEach((L, i) => {
     const b = document.createElement('button');
     b.type = 'button'; b.dataset.step = i;
-    b.textContent = i < T.LESSONS.length - 1 ? `${i + 1}. ${L.title}` : L.title;
+    b.textContent = L.free ? L.title : `${i + 1}. ${L.title}`;
     menu.firstElementChild.append(b);
   });
   el('more').addEventListener('click', () => {
@@ -161,6 +170,8 @@
     balance: `<path d="M22 3v26" stroke="#fff6cf" stroke-width="2.5" ${dash}/><circle cx="22" cy="16" r="4" fill="#f5f0e2"/>`,
     dots: '<g fill="#fff6cf"><circle cx="8" cy="20" r="2"/><circle cx="16" cy="13" r="2"/><circle cx="34" cy="16" r="3"/></g><circle cx="34" cy="16" r="7" stroke="#fff6cf" stroke-width="2"/>',
     push: '<path d="M8 16h18" stroke="#fff6cf" stroke-width="4"/><path d="M38 16 25 8v16z" fill="#fff6cf"/>',
+    path: `<path d="M22 29C2 24 4 6 19 5" stroke="#fff" stroke-width="2.5" ${dash}/><path d="M26 5 18 1v8z" fill="#fff"/><circle cx="24" cy="14" r="3" fill="#f5f0e2"/>`,
+    home: '<circle cx="22" cy="16" r="8" stroke="#fff6cf" stroke-width="2.5"/><path d="M22 11v5l-1 4" stroke="#fff6cf" stroke-width="2"/>',
     exit: '<path d="M10 6v20M34 6v20" stroke="#7a5a38" stroke-width="4"/><path d="M29 16H16m5-5-5 5 5 5" stroke="#fff6cf" stroke-width="2.5"/>',
   };
   // The text fades out at the bottom while there is more to scroll to.
@@ -172,7 +183,7 @@
     const L = T.LESSONS[step];                // no lesson: the key to every line
     if (L) carded = step;
     el('card-won').hidden = !won;
-    el('card-title').textContent = !L ? 'What the lines mean' : step < T.LESSONS.length - 1 ? `${step + 1}. ${L.title}` : L.title;
+    el('card-title').textContent = !L ? 'What the lines mean' : L.free ? L.title : `${step + 1}. ${L.title}`;
     el('card-why').textContent = L ? L.why : '';
     el('card-why').hidden = !L;
     const marks = L ? (guides ? L.marks : []) : Object.keys(T.MARKS);
@@ -204,6 +215,15 @@
   }
   const useWorld = (c) => c.setTransform(scale, 0, 0, scale, ox, oy);
 
+  // The fence line, a little outside or inside it: a circle, or for a field a long loop.
+  const field = () => world.pen.long > 0;
+  function loop(c, grow = 0, x = 0, y = 0) {
+    const { r, long } = world.pen;
+    c.beginPath();
+    c.arc(x, y - long, r + grow, Math.PI, TAU); c.arc(x, y + long, r + grow, 0, Math.PI);
+    c.closePath();
+  }
+
   // ---------- ground (drawn once per resize) ----------
   function drawGround() {
     ground.width = canvas.width; ground.height = canvas.height;
@@ -216,13 +236,16 @@
         rnd() * 3, rnd() < 0.5 ? '#8ba76516' : '#6c874c16');
     }
     // Grass inside is grazed short; sheep wear a dirt track along the fence.
-    blob(g, 0, 0, PEN, PEN, 0, '#93a567');
-    for (let i = 0; i < 520; i++) {
-      const a = rnd() * TAU, r = PEN - 0.2 - Math.pow(rnd(), 1.7) * 3.2;
-      blob(g, Math.cos(a) * r, Math.sin(a) * r, 0.5 + rnd() * 0.9, 0.2 + rnd() * 0.3,
-        a + Math.PI / 2, '#a88f642b');
+    const { r: R, long } = world.pen, wide = field();
+    loop(g); g.fillStyle = wide ? '#8ba561' : '#93a567'; g.fill();
+    for (let i = 0; i < (wide ? 300 : 520); i++) {
+      const a = rnd() * TAU, r = R - 0.2 - Math.pow(rnd(), 1.7) * (wide ? 1.6 : 3.2);
+      const slide = long * (rnd() * 2 - 1), end = Math.sign(Math.sin(a)) * long;
+      const side = wide && rnd() < 0.35;                    // along a straight side, or round an end
+      blob(g, side ? Math.sign(Math.cos(a)) * r : Math.cos(a) * r, side ? slide : Math.sin(a) * r + end, 0.5 + rnd() * 0.9, 0.2 + rnd() * 0.3,
+        side ? Math.PI / 2 : a + Math.PI / 2, '#a88f642b');
     }
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < (wide ? 0 : 60); i++) {
       const a = rnd() * TAU, r = Math.sqrt(rnd()) * 10;
       blob(g, Math.cos(a) * r, Math.sin(a) * r, 0.4 + rnd() * 1.4, 0.3 + rnd() * 0.8, rnd() * 3, '#a88f6418');
     }
@@ -230,9 +253,9 @@
     g.lineCap = 'round';
     const blades = Math.min(9000, Math.round(hw * hh * 4 * 6));
     for (let i = 0; i < blades; i++) {
-      const x = (rnd() * 2 - 1) * hw, y = (rnd() * 2 - 1) * hh, r = Math.hypot(x, y);
-      const inside = r < PEN;
-      if (inside && r > PEN - 2.6 && rnd() < 0.8) continue;
+      const x = (rnd() * 2 - 1) * hw, y = (rnd() * 2 - 1) * hh, gap = fence(world, x, y).gap;
+      const inside = gap > 0;
+      if (inside && gap < (wide ? 1.2 : 2.6) && rnd() < 0.8) continue;
       const h = inside ? 0.1 + rnd() * 0.1 : 0.18 + rnd() * 0.26;
       g.strokeStyle = rnd() < 0.5 ? '#5f7b4288' : '#b1c27f88';
       g.lineWidth = 0.035;
@@ -242,12 +265,37 @@
     // Clover flowers outside, where nobody eats them.
     for (let i = 0; i < 130; i++) {
       const x = (rnd() * 2 - 1) * hw, y = (rnd() * 2 - 1) * hh;
-      if (Math.hypot(x, y) > PEN + 0.7) blob(g, x, y, 0.06, 0.06, 0, rnd() < 0.7 ? '#f3f0e2' : '#d9a8b4');
+      if (fence(world, x, y).gap < -0.7) blob(g, x, y, 0.06, 0.06, 0, rnd() < 0.7 ? '#f3f0e2' : '#d9a8b4');
     }
     // Fence shadow.
     g.strokeStyle = '#3a45252e'; g.lineWidth = 0.09;
     for (const z of [0.4, 0.75, 1.1]) {
-      g.beginPath(); g.arc(z * 0.5, z * 0.32, PEN + 0.1, 0, TAU); g.stroke();
+      loop(g, 0.1, z * 0.5, z * 0.32); g.stroke();
+    }
+  }
+
+  // ---------- field fence: wooden posts and rails ----------
+  let rails = null;                     // post positions, clockwise from the right-hand side
+  function drawRails(front) {
+    const { r, long } = world.pen, R = r + 0.1;
+    if (!rails) {
+      const n = Math.round((Math.PI * R) / 2.6), m = Math.round((2 * long) / 2.6), half = [];
+      for (let i = 0; i < n; i++) half.push([Math.cos((i / n) * Math.PI) * R, long + Math.sin((i / n) * Math.PI) * R]);
+      for (let i = 0; i < m; i++) half.push([-R, long - (i / m) * 2 * long]);
+      rails = [...half, ...half.map(([x, y]) => [-x, -y])];
+    }
+    ctx.lineCap = 'round';
+    const mine = (p) => (p[1] > 0) === front;
+    for (const [style, width, dy] of [['#5b4329', 0.14, 0.04], ['#b08a5c', 0.09, 0]]) {
+      ctx.strokeStyle = style; ctx.lineWidth = width * thick;
+      ctx.beginPath();
+      rails.forEach((a, i) => {
+        const b = rails[(i + 1) % rails.length];
+        if (!mine(a)) return;
+        for (const z of [0.55, 1.1]) { ctx.moveTo(a[0], a[1] - z * LIFT + dy); ctx.lineTo(b[0], b[1] - z * LIFT + dy); }
+        ctx.moveTo(a[0], a[1]); ctx.lineTo(a[0], a[1] - 1.4 * LIFT);
+      });
+      ctx.stroke();
     }
   }
 
@@ -255,7 +303,8 @@
   const PANELS = 28;
   let swing = 0;            // how far the gate is open
   function drawFence(front) {
-    const R = PEN + 0.1;
+    if (field()) return drawRails(front);
+    const R = world.pen.r + 0.1;
     const from = front ? 0 : PANELS / 2, to = from + PANELS / 2;
     const at = (i) => [Math.cos((i / PANELS) * TAU) * R, Math.sin((i / PANELS) * TAU) * R];
     ctx.lineCap = 'round';
@@ -425,7 +474,7 @@
     });
   }
 
-  let whip = 0, whipAt = 0;
+  let whip = 0, whipAt = 0, hand = 1;     // hand: 1 right, -1 left
   function drawHandler(h) {
     const COAT = '#4c6472', COAT_LIT = '#5f7a89', HAT = '#d9c293', SKIN = '#c99b78';
     const stride = Math.sin(h.gait) * Math.min(1, h.speed) * 0.2;
@@ -446,16 +495,26 @@
     const block = down && ['Come by', 'Away'].includes(T.word(world)) ? Math.sign(off) : 0;
     const tangent = world.zone.handlerAt + (block * Math.PI) / 2;
     const since = world.time - world.whip.crackAt, out = world.whip.out || since < 0.35;
-    whip += ((block || out ? 1 : 0) - whip) * (out ? 0.4 : 0.15);
     if (out) whipAt = Math.atan2(world.dog.y - h.y, world.dog.x - h.x);
     else if (block) whipAt = tangent;
-    const hx = h.x + Math.cos(whipAt) * 0.45, hy = h.y + Math.sin(whipAt) * 0.45 - 1.05 * LIFT;
-    const ex = hx + Math.cos(whipAt) * 1.5 * whip, ey = hy + Math.sin(whipAt) * 1.5 * whip - 1.1 * (1 - whip) * LIFT;
+    // It is held in the hand on the side it points to, and changes hands while it is down.
+    const rel = whipAt - h.heading, side = Math.sin(rel) < -0.2 ? -1 : 1;
+    if (whip < 0.12) hand = side;
+    whip += (((block || out) && hand === side ? 1 : 0) - whip) * (out ? 0.4 : 0.2);
+    // The hand, seen from the handler: by the hip at rest, reaching out along the whip otherwise.
+    const gx = 0.22 + (Math.cos(rel) * 0.42 - 0.22) * whip, gy = hand * 0.44 + (hand * 0.3 + Math.sin(rel) * 0.42 - hand * 0.44) * whip;
+    const lift = (0.8 + 0.25 * whip) * LIFT, c = Math.cos(h.heading), s = Math.sin(h.heading);
+    const hx = h.x + c * gx - s * gy, hy = h.y + s * gx + c * gy - lift;
+    // The stock: upright along the body at rest, pointing where it is held out to otherwise.
+    const ux = Math.cos(whipAt) * whip, uy = Math.sin(whipAt) * whip - 0.5 * (1 - whip);
+    const ex = hx + ux * 1.5, ey = hy + uy * 1.5;
     ctx.lineCap = 'round'; ctx.strokeStyle = '#3b2a1c'; ctx.lineWidth = 0.06;
-    ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(hx - ux * 0.18, hy - uy * 0.35); ctx.lineTo(ex, ey); ctx.stroke();
+    // The lash, trailing from the tip.
     ctx.lineWidth = 0.03;
+    const sway = hand * -s * 0.16 * (1 - whip);
     ctx.beginPath(); ctx.moveTo(ex, ey);
-    ctx.quadraticCurveTo(ex + Math.cos(whipAt) * 0.7 * whip, ey + 0.1, ex + Math.cos(whipAt) * 0.5 * whip + 0.08, ey + 0.75); ctx.stroke();
+    ctx.quadraticCurveTo(ex + ux * 0.7 + sway, ey + 0.1, ex + ux * 0.5 + sway, ey + 0.65); ctx.stroke();
     if (since < 0.3) {                                  // the crack itself
       ctx.globalAlpha = 1 - since / 0.3; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.06;
       const tx = ex + Math.cos(whipAt) * 0.6, ty = ey + Math.sin(whipAt) * 0.6;
@@ -468,10 +527,15 @@
     }
     pose(h, 1.05, () => {
       ctx.strokeStyle = COAT; ctx.lineWidth = 0.17;
-      ctx.beginPath(); ctx.moveTo(0, 0.3); ctx.lineTo(0.42, 0.42); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, -0.3); ctx.lineTo(0.16, -0.4); ctx.stroke();
-      blob(ctx, 0.46, 0.43, 0.08, 0.08, 0, SKIN);
-      blob(ctx, 0.2, -0.42, 0.08, 0.08, 0, SKIN);
+      ctx.beginPath(); ctx.moveTo(0, -hand * 0.3); ctx.lineTo(0.16, -hand * 0.4); ctx.stroke();
+      blob(ctx, 0.2, -hand * 0.42, 0.08, 0.08, 0, SKIN);
+    });
+    pose(h, 0.8 + 0.25 * whip, () => {
+      ctx.strokeStyle = COAT; ctx.lineWidth = 0.17;
+      ctx.beginPath(); ctx.moveTo(0, hand * 0.3); ctx.lineTo(gx * 0.8, hand * 0.3 + (gy - hand * 0.3) * 0.8); ctx.stroke();
+      blob(ctx, gx, gy, 0.08, 0.08, 0, SKIN);
+    });
+    pose(h, 1.05, () => {
       blob(ctx, 0, 0, 0.23, 0.4, 0, COAT);
       blob(ctx, -0.03, -0.03, 0.15, 0.32, 0, COAT_LIT);
     });
@@ -514,6 +578,12 @@
     ctx.restore();
   }
 
+  // On the longer outruns he is meant to run without you at his shoulder.
+  const onHisOwn = () => {
+    const plan = T.LESSONS[world.lesson.step].outrun;
+    return !!(world.mind.run && plan && plan[world.lesson.rep].stand > 5);
+  };
+
   function drawGuides(dt) {
     const z = world.zone, m = world.mind, d = world.dog, h = world.handler;
     const k = Math.min(1, 5 * dt);
@@ -528,9 +598,9 @@
     if (m.mode === 'leash') { circle(T.EXIT.x, T.EXIT.y); return; }      // work is over: just the way out
 
     // The two zones. The inner one warms up when the dog is in it.
-    const inside = z.dogOut < T.PRESSURE;
+    const inside = z.dogOut < T.PRESSURE, far = m.run || z.dogOut > 14;      // on an outrun, one thing at a time
     ctx.save();
-    ctx.beginPath(); ctx.arc(0, 0, PEN, 0, TAU); ctx.clip();
+    loop(ctx); ctx.clip();
     ctx.globalAlpha = inside ? 0.16 : 0.07;
     blob(ctx, eye.x, eye.y, T.PRESSURE, T.PRESSURE, 0, inside ? '#ff9a3d' : '#2b3a1c');
     ctx.globalAlpha = 1;
@@ -538,8 +608,8 @@
     ctx.restore();
     const away = z.dogAt + Math.PI, top = Math.sin(away) < 0 ? -1 : 1;
     const ty = eye.y + top * (T.PRESSURE - 0.55), cy = eye.y + top * (T.PRESSURE + 0.65);
-    if (Math.hypot(eye.x, ty) < PEN - 1) label('pressure zone', eye.x, ty, '#ffffff', 0.6, 13);
-    if (Math.hypot(eye.x, cy) < PEN - 1) label('comfort zone', eye.x, cy, '#ffffff', 0.6, 13);
+    if (!far && fence(world, eye.x, ty).gap > 1) label('pressure zone', eye.x, ty, '#ffffff', 0.6, 13);
+    if (!far && fence(world, eye.x, cy).gap > 1) label('comfort zone', eye.x, cy, '#ffffff', 0.6, 13);
 
     if (T.LESSONS[world.lesson.step].title === 'Figure of eight') {
       T.GATES.forEach((g, i) => {
@@ -554,8 +624,10 @@
       });
     }
 
-    const said = T.word(world), L = T.LESSONS[world.lesson.step];
-    if (m.mode === 'down' && (L.restless || (world.lesson.brought && !L.leash))) circle(eye.x + Math.cos(z.dogAt) * 2.9, eye.y + Math.sin(z.dogAt) * 2.9);
+    const said = T.word(world), L = T.LESSONS[world.lesson.step], run = m.run;
+    if (L.outrun || m.run) drawOutrun(L);
+    const lesson = L.voice && !L.free;
+    if (m.mode === 'down' && (L.restless || lesson || (world.lesson.brought && !L.leash))) circle(eye.x + Math.cos(z.dogAt) * 2.9, eye.y + Math.sin(z.dogAt) * 2.9);
     if (world.lesson.push) {
       // From the sheep out towards him: step here, facing him, and he gives way.
       const c = Math.cos(z.dogAt), s = Math.sin(z.dogAt);
@@ -568,19 +640,24 @@
     }
 
     const color = TINT[z.part], ring = clamp(z.out, 2, 4.2);
-    if (m.mode === 'flank') {
+    if (m.mode === 'flank' && !onHisOwn()) {
       // Where to stand, as an arc round the sheep: shoulder, with head before and back behind.
       const at = (a) => z.dogAt + a * m.dir, on = (p) => (z.part === p ? 0.95 : 0.4);
       const rear = T.SHOULDER[0] - (world.whip.out ? T.WHIP_REACH : 0);     // the whip lengthens your arm
       arc(ring, at(rear), at(T.SHOULDER[1]), TINT.shoulder, 0.16, on('shoulder'));
       arc(ring, at(T.SHOULDER[1] + 0.09), at(T.SHOULDER[1] + 0.75), TINT.head, 0.09, on('head'));
       arc(ring, at(rear - 0.09), at(rear - 0.75), TINT.back, 0.09, on('back'));
-      arrow(z.dogOut, z.dogAt + m.dir * 0.12, m.dir, 0.6, '#ffffff', 0.5);
-    } else if (m.mode === 'down' && z.part !== 'behind' && !L.restless && !(L.leash && world.lesson.brought)) {
+      if (!m.run) arrow(z.dogOut, z.dogAt + m.dir * 0.12, m.dir, 0.6, '#ffffff', 0.5);
+    } else if (m.mode === 'down' && z.part !== 'behind' && !L.restless && !L.outrun && !(L.leash && world.lesson.brought)) {
       // Stand on one side and he leaves by the other.
       const side = said ? Math.sign(z.offset) : 0;
       for (const q of [-1, 1]) {
-        arc(ring, z.dogAt + q * 9 * T.DEG, z.dogAt + q * 55 * T.DEG, TINT.shoulder, 0.12, side === q ? 0.95 : 0.4);
+        arc(ring, z.dogAt + q * (L.voice ? T.LEAN : 9 * T.DEG), z.dogAt + q * 55 * T.DEG, TINT.shoulder, 0.12, side === q ? 0.95 : 0.4);
+        if (lesson && !said) {                              // both ways are open: name them
+          arrow(z.dogOut, z.dogAt - q * 0.12, -q, 0.45, '#ffffff', 0.45);
+          const a = z.dogAt - q * 0.5, r = z.dogOut - 0.5 - 0.6 * bold;
+          label(q > 0 ? 'away' : 'come by', eye.x + Math.cos(a) * r, eye.y + Math.sin(a) * r, '#ffffff', 0.7, 14);
+        }
         if (side !== q) continue;
         arrow(z.dogOut, z.dogAt - q * 0.12, -q, 0.6, '#ffffff', 0.8);
         const a = z.dogAt - q * 0.45, r = z.dogOut - 0.5 - 0.6 * bold;
@@ -588,9 +665,11 @@
       }
     }
 
-    if (z.part === 'behind') {
+    if (L.outrun && m.mode === 'down' && z.part !== 'behind') {
+      return;
+    } else if (z.part === 'behind' && !run) {
       // The balance line: handler at six o'clock, sheep in the middle, dog at twelve.
-      const a = z.handlerAt + Math.PI, r = Math.min(z.dogOut, PEN);
+      const a = z.handlerAt + Math.PI, r = Math.min(z.dogOut, 14);
       ctx.save();
       ctx.globalAlpha = 0.6; ctx.strokeStyle = '#fff6cf'; ctx.lineWidth = 0.06 * bold; ctx.setLineDash([0.3, 0.22]);
       ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(eye.x, eye.y);
@@ -599,16 +678,67 @@
       // Clock numbers beside the line, clear of the figures on it.
       const nx = Math.cos(a + Math.PI / 2) * 0.75 * bold, ny = Math.sin(a + Math.PI / 2) * 0.75 * bold;
       label('12', eye.x + Math.cos(a) * r + nx, eye.y + Math.sin(a) * r + ny, '#fff6cf', 0.9, 14);
-      label('6', h.x + nx, h.y + ny, '#fff6cf', 0.9, 14);
+      if (!L.outrun) label('6', h.x + nx, h.y + ny, '#fff6cf', 0.9, 14);
     } else if (z.part !== 'none') {
       // Your pressure, and the part of the dog it lands on.
       const along = m.mode === 'down' ? 0.5 : { head: 0.6, shoulder: 0.2, back: -0.45 }[z.part];
       const px = d.x + Math.cos(d.heading) * along, py = d.y + Math.sin(d.heading) * along;
-      const tint = m.mode === 'down' ? '#ffffff' : color;
+      const tint = m.mode === 'down' || onHisOwn() ? '#ffffff' : color;
       ctx.save();
       ctx.strokeStyle = tint; ctx.lineWidth = 0.07 * bold; ctx.globalAlpha = 0.65; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(px, py); ctx.stroke();
       ctx.restore();
+    }
+  }
+
+  // The outrun: where to stand, the line he should run, and the two ends of the clock.
+  function drawOutrun(L) {
+    const { zone: z, mind: m, lesson: l } = world, said = T.word(world), run = m.run;
+    const ringed = (x, y) => {
+      ctx.save(); ctx.globalAlpha = 0.9; ctx.strokeStyle = '#fff6cf'; ctx.lineWidth = 0.07 * bold;
+      ctx.beginPath(); ctx.arc(x, y, 0.75 + 0.08 * Math.sin(world.time * 4), 0, TAU); ctx.stroke(); ctx.restore();
+    };
+    const idle = m.mode === 'down' && !l.gathered && !l.sent;
+    const dir = run ? m.dir : idle && said ? (said === 'Come by' ? 1 : -1) : 0;
+    if (dir) {
+      const from = run ? run.from : z.dogAt, r0 = run ? run.r0 : z.dogOut, start = run ? Math.max(0, run.turned) : 0;
+      ctx.save();
+      ctx.globalAlpha = 0.85; ctx.strokeStyle = ctx.fillStyle = '#ffffff'; ctx.lineWidth = 0.09 * bold; ctx.setLineDash([0.5, 0.4]);
+      ctx.beginPath();
+      let x = 0, y = 0, px = 0, py = 0;
+      for (let q = start; q < Math.PI; q += 0.05) {
+        const r = T.width(r0, q), a = from + dir * q;
+        px = x; py = y; x = eye.x + Math.cos(a) * r; y = eye.y + Math.sin(a) * r;
+        const e = fence(world, x, y), over = Math.max(0, 0.8 - e.gap);
+        x -= e.ux * over; y -= e.uy * over;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      if (start < 3) {
+        ctx.translate(x, y); ctx.rotate(Math.atan2(y - py, x - px)); ctx.scale(bold, bold);
+        ctx.beginPath(); ctx.moveTo(0.5, 0); ctx.lineTo(-0.2, 0.3); ctx.lineTo(-0.2, -0.3); ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (!L.outrun) return;
+    if (idle) {
+      // Where to stand: one ring either side of the line between him and the sheep.
+      const { stand, other } = L.outrun[l.rep], beside = stand > 5 ? 1.3 : 1;
+      for (const q of [1, -1]) {                            // to his right for come by, to his left for away
+        if (other && q === l.lastDir) continue;
+        const c = Math.cos(z.dogAt), s = Math.sin(z.dogAt), r = Math.min(stand, z.dogOut - 1);
+        const x = eye.x + c * r + s * q * beside, y = eye.y + s * r - c * q * beside;
+        ringed(x, y);
+        label(q > 0 ? 'come by' : 'away', x + (s * q) * (0.9 + 1.7 * bold), y - (c * q) * (0.9 + 1.7 * bold), '#ffffff', 0.9, 14);
+      }
+      return;
+    }
+    if (m.mode === 'down' && !l.gathered) return;
+    ringed(T.HOME.x, T.HOME.y);
+    label('6 o’clock', T.HOME.x + 1.1 + 1.6 * bold, T.HOME.y, '#fff6cf', 0.9, 14);
+    if (run) {
+      const a = run.from + Math.PI, r = T.width(run.r0, Math.PI) + 0.6 + 0.6 * bold;
+      label('12 o’clock', eye.x + Math.cos(a) * r, eye.y + Math.sin(a) * r, '#fff6cf', 0.9, 14);
     }
   }
 
@@ -620,7 +750,7 @@
       ctx.strokeStyle = '#b5442e'; ctx.lineWidth = 0.05 * bold; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo((hx + nx) / 2, (hy + ny) / 2 + 0.35, nx, ny); ctx.stroke();
     }
-    if (guides && m.mode === 'flank' && z.part !== 'none' && z.part !== 'behind') {
+    if (guides && m.mode === 'flank' && !onHisOwn() && z.part !== 'none' && z.part !== 'behind') {
       const along = { head: 0.6, shoulder: 0.2, back: -0.45 }[z.part];
       const px = d.x + Math.cos(d.heading) * along, py = d.y + Math.sin(d.heading) * along - 0.2;
       blob(ctx, px, py, 0.17, 0.17, 0, '#26301c'); blob(ctx, px, py, 0.12, 0.12, 0, TINT[z.part]);
@@ -642,16 +772,20 @@
   const put = (id, text) => { if (shown[id] !== text) { shown[id] = text; el(id).textContent = text; } };
   function drawPanel() {
     const l = world.lesson, L = T.LESSONS[l.step];
-    put('title', l.step < T.LESSONS.length - 1 ? `${l.step + 1}. ${L.title}` : L.title);
+    put('title', L.free ? L.title : `${l.step + 1}. ${L.title}`);
     const say = T.word(world);
-    put('speak', say || 'Block a side');
+    put('speak', say || T.prompt(world));
     if (shown.off !== !say) { shown.off = !say; el('speak').classList.toggle('off', !say); }
-    const last = l.step === T.LESSONS.length - 1;
+    const ask = T.canAsk(world);
+    if (shown.ask !== ask) { shown.ask = ask; if (ask) askable = performance.now(); el('touch').classList.toggle('ask', ask); }
+    if (shown.voice !== !!L.voice) { shown.voice = !!L.voice; el('words').hidden = !L.voice; }
+    const last = !!L.free;
     if (shown.last !== last) {
       shown.last = last;
       document.querySelectorAll('.again').forEach((n) => { n.textContent = last ? 'new session' : 'repeat lesson'; });
     }
-    put('say', T.word(world) ? `“${T.word(world)}”` : '(block a side first)');
+    if (L.voice && !L.free && ask) put('say', '(use C or A)');
+    else put('say', T.word(world) ? `“${T.word(world)}”` : `(${T.prompt(world).toLowerCase()} first)`);
     put('hint', world.advice.text || T.hint(world));
     el('bar').className = L.laps || L.progress ? '' : 'off';
     el('bar').firstElementChild.style.width = `${Math.round(clamp(l.progress) * 100)}%`;
@@ -690,7 +824,10 @@
     const wide = W > H;
     root.classList.toggle('touch', touch);
     root.classList.toggle('wide', wide);
-    let size, x = W / 2, y = H / 2;
+    // The space there is for the pen, and what has to go in it.
+    const need = { x: 2 * (world.pen.r + (touch ? 0.6 : 1.2)), y: 2 * (world.pen.r + world.pen.long + (touch ? 0.6 : 1.2)) };
+    const fits = (w, h) => Math.min(w / need.x, h / need.y);
+    let room, x = W / 2, y = H / 2;
     if (touch) {
       el('lesson').className = '';
       const right = innerWidth - el('speak').getBoundingClientRect().left + 8;
@@ -699,8 +836,9 @@
         // Lesson and stick on the left, buttons on the right, pen between them.
         const panel = clamp((W - H - right - left - 8) / 320, 176 / 320, 1) * 320;
         root.style.setProperty('--panel', `${panel}px`);
-        size = Math.min(H, W - right - left - panel - 8);
-        x = Math.min(W - right - size / 2, Math.max(W / 2, left + panel + 8 + size / 2));
+        room = fits(W - right - left - panel - 8, H);
+        const half = (room * need.x) / 2;
+        x = Math.min(W - right - half, Math.max(W / 2, left + panel + 8 + half));
       } else {
         // Lesson, pen, controls from top to bottom. The pen is round, so the controls tuck into its corners.
         // Room is kept for the longest hint, so the panel never grows over the pen.
@@ -708,27 +846,32 @@
         hint.textContent = LONGEST;
         const top = el('lesson').getBoundingClientRect().bottom + 4;
         hint.textContent = now;
-        const floor = el('speak').getBoundingClientRect().top + 24;
-        size = Math.min(W, floor - top);
+        const floor = el(field() ? 'stick' : 'speak').getBoundingClientRect().top + (field() ? -4 : 24);
+        room = fits(W, floor - top);
         y = (top + floor) / 2;
       }
     } else {
       // The lesson panel goes beside the pen or under it, whichever leaves the pen bigger.
-      const beside = Math.min(H, W - 390), under = Math.min(W, H - 176), below = under > beside;
-      size = Math.max(260, beside, under);
+      const beside = fits(W - 390, H), under = fits(W, H - 176), below = under > beside;
+      room = Math.max(260 / need.y, beside, under);
+      const halfX = (room * need.x) / 2, halfY = (room * need.y) / 2;
       el('lesson').className = below ? 'below' : '';
-      if (below) y = Math.max(size / 2, (H - 176) / 2);
-      else x = Math.min(W - size / 2, Math.max(W / 2, 390 + size / 2));
+      if (below) y = Math.max(halfY, (H - 176) / 2);
+      else x = Math.min(W - halfX, Math.max(W / 2, 390 + halfX));
     }
-    scale = (size * dpr) / (2 * (PEN + (touch ? 0.6 : 1.2)));
+    scale = Math.max(1, room * dpr);
     ox = dpr * x; oy = dpr * y;
-    bold = clamp((22 * dpr) / scale / 1.8, 1 / 1.8, 1) * 1.8;
+    bold = clamp((22 * dpr) / scale, 1, field() ? 2.4 : 1.8);
+    thick = clamp((16 * dpr) / scale, 1, 1.8); rails = null; fitted = world.pen.long;
     drawGround();
   }
+  // The pen and the field are different sizes.
+  function fit() { if (fitted !== world.pen.long) { eye = null; resize(); } }
   addEventListener('resize', resize);
   touch = matchMedia('(pointer: coarse)').matches;
   resize();
 
+  let veil = 0;
   function draw(dt) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(ground, 0, 0);
@@ -749,17 +892,25 @@
     });
     drawFence(true);
     drawWords();
+    // A short blink while everyone goes back to their places.
+    if (veil > 0) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = Math.min(1, veil * 1.4); ctx.fillStyle = '#7f9a5b'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.globalAlpha = 1; veil -= dt * 1.6;
+    }
   }
 
   const DT = 1 / 60;
-  let last = performance.now(), bank = 0;
+  let last = performance.now(), bank = 0, faded;
   function frame(now) {
     const dt = clamp((now - last) / 1000, 0, 0.1);
     last = now; bank += dt;
+    fit();
+    if (world.reset !== faded) { faded = world.reset; veil = 1; eye = null; }
     // A finished lesson gets a moment to sink in, then the card for the next one.
     const l = world.lesson;
     if (l.step !== carded && menu.hidden && !(world.time - l.wonAt < 0.8)) {
-      if (l.step === T.LESSONS.length - 1) eye = null;       // a fresh pen
+      eye = field() ? null : eye;                           // a fresh start
       openCard(l.step, carded !== null);
     }
     if (!menu.hidden || !el('card').hidden) { bank = 0; saying = false; }
@@ -775,6 +926,6 @@
 
   globalThis.game = {
     get world() { return world; },
-    get view() { return { x: ox / dpr, y: oy / dpr, r: ((PEN + 0.2) * scale) / dpr }; },   // the pen, in page pixels
+    get view() { return { x: ox / dpr, y: oy / dpr, r: ((world.pen.r + 0.2) * scale) / dpr }; },   // the pen, in page pixels
   };   // handy in the console
 })();
