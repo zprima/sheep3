@@ -15,14 +15,16 @@ function check(name, value, ok, expected) {
 const at = (title) => { const i = T.LESSONS.findIndex((L) => L.title === title); if (i < 0) throw new Error(title); return i; };
 const LEVEL = T.LESSONS.map((L, i) => i).filter((i) => T.LESSONS[i].two && !T.LESSONS[i].free);
 
-// Someone who does what the hint said a moment ago, and aims roughly.
+// The words there is a button for right now: five that never change, and the main one.
+const button = (w, word) => ['Come here', 'Good boy', 'Go back', 'Come by', 'Away'].includes(word) || T.word(w) === word;
+// Someone who does what the hint said a moment ago, and aims roughly. They can only press what is there.
 function player(late, rough) {
   const seen = []; let spoke = -9;
   return (w, t) => {
     seen.push([t, w.plan]);
     while (seen.length > 1 && seen[1][0] <= t - late) seen.shift();
     const p = seen[0][1]; let i = STAY, say = false;
-    if (p.say && t - spoke > 1.2 && w.plan.say === p.say) { say = p.say; spoke = t; }
+    if (p.say && t - spoke > 1.2 && w.plan.say === p.say && button(w, p.say)) { say = p.say; spoke = t; }
     if (p.go) {
       const dx = p.go.x - w.handler.x, dy = p.go.y - w.handler.y, far = D(dx, dy), a = Math.atan2(dy, dx) + Math.sin(t * 1.3) * rough * 0.5;
       if (far > 0.5 + rough) i = { x: Math.cos(a) * Math.min(1, far), y: Math.sin(a) * Math.min(1, far) };
@@ -134,20 +136,22 @@ if (!only || only === 'book') {
 
 if (!only || only === 'play') {
   const session = (late, rough) => {
-    const w = T.create(LEVEL[0]), go = player(late, rough); let t = 0, blank = 0, long = '', text = '', since = 0, last = 0, back = 0, step = LEVEL[0], short = 0;
+    const w = T.create(LEVEL[0]), go = player(late, rough); let t = 0, blank = 0, mute = 0, long = '', text = '', since = 0, last = 0, back = 0, step = LEVEL[0], short = 0;
     for (; t < 2500 && T.LESSONS[w.lesson.step].two; t += DT) {
       const p = go(w, t); T.step(w, p.i, p.say, DT);
       if (!T.hint(w) || /undefined|NaN/.test(T.hint(w))) blank++;
+      if (w.plan.say && T.LESSONS[w.lesson.step].two && !button(w, w.plan.say)) mute++;
       if (T.hint(w).length > long.length) long = T.hint(w);
       if (w.lesson.step === step && w.lesson.progress < last - 0.35) back++;
       step = w.lesson.step; last = w.lesson.progress;
     }
-    return { t, blank, long, back };
+    return { t, blank, mute, long, back };
   };
   for (const [name, late, rough, n] of [['quick', 0.3, 0.05, 12], ['average', 0.8, 0.3, 12], ['slow', 1.8, 0.6, 12]]) {
     const r = many(() => session(late, rough), n), ok = r.filter((x) => x.t < 2500).length, long = r.map((x) => x.long).sort((a, b) => b.length - a.length)[0];
     check(`${name} player finishes Level 2`, `${ok} of ${n}, about ${(mean(r.map((x) => x.t)) / 60).toFixed(0)} min`, ok === n, 'all');
     check('  no blank or broken hints', r.reduce((s, x) => s + x.blank, 0), r.every((x) => !x.blank), '0');
+    check('  a button for every word asked for', r.reduce((s, x) => s + x.mute, 0), r.every((x) => !x.mute), '0 times without');
     check('  the longest hint', `${long.length} characters`, long.length <= 95, 'at most 95');
     check('  progress never falls far back', r.reduce((s, x) => s + x.back, 0), r.every((x) => !x.back), '0');
   }

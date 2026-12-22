@@ -57,7 +57,8 @@
 
   // ---------- the dog ----------
   // The word the main button would say.
-  const word = (w) => (w.plan && w.plan.say === 'Leash on' ? 'Leash on' : w.mind.mode === 'down' ? 'Walk up' : 'Lie down');
+  // The main button. What the hint asks for comes first, so the word to say is always there to press.
+  const word = (w) => (w.plan && ['Leash on', 'Walk up', 'Lie down'].includes(w.plan.say) ? w.plan.say : w.mind.mode === 'down' ? 'Walk up' : 'Lie down');
 
   function flank(w, dir) {
     const m = w.mind, z = w.zone, L = lesson(w), error = opposite(w), from = m.mode;

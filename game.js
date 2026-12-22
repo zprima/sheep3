@@ -14,6 +14,7 @@
   let scale = 30, ox = 0, oy = 0, dpr = 1;
   let bold = 1, thick = 1;  // guide lines and rails get thicker as the pen gets smaller
   let fitted = 0;
+  let home = null, cam = null;                          // how the whole pasture fits, and where the picture is now
   let world = T.create();
   let guides = true, saying = false, touch = false;     // saying: true, or one of the side commands
   let askable = 0;
@@ -678,7 +679,8 @@
     arc(T.PRESSURE, 0, TAU, inside ? '#ffb766' : '#ffffff', 0.05, inside ? 0.8 : 0.4, [0.18, 0.24]);
     ctx.restore();
     const away = z.dogAt + Math.PI, top = Math.sin(away) < 0 ? -1 : 1;
-    const ty = eye.y + top * (T.PRESSURE - 0.55), cy = eye.y + top * (T.PRESSURE + 0.65);
+    const apart = Math.max(0.6, (9 * dpr) / scale);          // the two names never run into each other
+    const ty = eye.y + top * (T.PRESSURE + 0.05 - apart), cy = eye.y + top * (T.PRESSURE + 0.05 + apart);
     if (!far && fence(world, eye.x, ty).gap > 1) label('pressure zone', eye.x, ty, '#ffffff', 0.6, 13);
     if (!far && fence(world, eye.x, cy).gap > 1) label('comfort zone', eye.x, cy, '#ffffff', 0.6, 13);
 
@@ -1027,16 +1029,17 @@
     // The space there is for the pen, and what has to go in it.
     const need = { x: 2 * (world.pen.r + 0.6), y: 2 * (world.pen.r + world.pen.long + 0.6) };
     const fits = (w, h) => Math.min(w / need.x, h / need.y);
-    let room, x = W / 2, y = H / 2;
+    let room, x = W / 2, y = H / 2, free;                   // free: left, top, right, bottom
     const right = innerWidth - pad().getBoundingClientRect().left + 8;
     const left = parseFloat(getComputedStyle(el('lesson')).left);
     if (wide) {
       // Lesson on the left, buttons on the right, pen between them.
-      const full = touch ? 320 : 360, panel = clamp(W - H * need.x / need.y - right - left - 8, 176, full);
+      const full = two() && H < 480 ? 230 : touch ? 320 : 360, panel = clamp(W - H * need.x / need.y - right - left - 8, 176, full);
       root.style.setProperty('--panel', `${panel}px`);
       room = fits(W - right - left - panel - 8, H);
       const half = (room * need.x) / 2;
       x = Math.min(W - right - half, Math.max(W / 2, left + panel + 8 + half));
+      free = [left + panel + 8, 0, W - right, H];
     } else {
       // Lesson, pen, controls from top to bottom. The pen is round, so the controls tuck into its corners.
       // Room is kept for the longest hint, so the panel never grows over the pen.
@@ -1047,12 +1050,49 @@
       const floor = (field() && touch && !two() ? el('stick') : pad()).getBoundingClientRect().top + (field() ? -4 : 24);
       room = fits(W, floor - top);
       y = (top + floor) / 2;
+      free = [0, top, W, floor];
     }
     scale = Math.max(1, room * dpr);
     ox = dpr * x; oy = dpr * y;
-    bold = clamp((22 * dpr) / scale, 1, field() ? 2.4 : 1.8);
-    thick = clamp((16 * dpr) / scale, 1, 1.8); rails = null; fitted = shape();
+    home = { scale, ox, oy, free: free.map((v) => v * dpr) }; cam = null;
+    weigh(); rails = null; fitted = shape();
     drawGround();
+  }
+  function weigh() {
+    bold = clamp((22 * dpr) / scale, 1, field() ? 2.4 : 1.8);
+    thick = clamp((16 * dpr) / scale, 1, 1.8);
+  }
+
+  // On a phone the big pastures leave everyone very small. There the picture moves in on the work: the
+  // sheep and the ring he runs round them, the dog, you, and where you are going. It holds still until
+  // something is about to leave it or there is much more room than needed, so it does not swim about.
+  const CLOSEST = 12, SMALL = 9;                         // page pixels to a metre
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  function follow(dt) {
+    if (!eye) cam = null;                                   // a fresh start: be there at once
+    if (!two() || home.scale >= SMALL * dpr || calm.matches) {
+      ({ scale, ox, oy } = home); cam = null; return weigh();
+    }
+    const [x0, y0, x1, y1] = home.free, plan = world.plan || {}, c = world.zone.c, ring = LevelTwo.WORK + 1.5;
+    let l = c.x - ring, r = c.x + ring, t = c.y - ring, b = c.y + ring;
+    const keep = (o, m) => { if (o) { l = Math.min(l, o.x - m); r = Math.max(r, o.x + m); t = Math.min(t, o.y - m); b = Math.max(b, o.y + m); } };
+    movers().forEach((o) => keep(o, 1.5)); keep(plan.go, 1.5); keep(plan.mark, 1.5);
+    keep(plan.goal, T.LESSONS[world.lesson.step].size + 1);
+    // Nothing beyond the fence needs showing.
+    const R = world.pen.r + 0.6, far = R + world.pen.long;
+    l = Math.max(l, -R); r = Math.min(r, R); t = Math.max(t, -far); b = Math.min(b, far);
+    const size = clamp(Math.min((x1 - x0) / (r - l + 3), (y1 - y0) / (b - t + 3)), home.scale, CLOSEST * dpr);
+    const w = (x1 - x0) / size / 2, h = (y1 - y0) / size / 2;
+    const want = { size, x: clamp((l + r) / 2, Math.min(0, w - R), Math.max(0, R - w)), y: clamp((t + b) / 2, Math.min(0, h - far), Math.max(0, far - h)) };
+    if (!cam) cam = { ...want, to: want, vx: 0, vy: 0, vs: 0 };
+    const to = cam.to, tw = (x1 - x0) / to.size / 2 + 0.01, th = (y1 - y0) / to.size / 2 + 0.01;
+    const leaving = l < to.x - tw || r > to.x + tw || t < to.y - th || b > to.y + th;
+    if (leaving || want.size > to.size * 1.25) cam.to = want;
+    const pull = 3, move = (at, v, goal) => { cam[v] += ((goal - cam[at]) * pull * pull - 2 * pull * cam[v]) * dt; cam[at] += cam[v] * dt; };
+    move('x', 'vx', cam.to.x); move('y', 'vy', cam.to.y); move('size', 'vs', cam.to.size);
+    scale = Math.max(home.scale, cam.size);
+    ox = (x0 + x1) / 2 - cam.x * scale; oy = (y0 + y1) / 2 - cam.y * scale;
+    weigh();
   }
   // The pen and the field are different sizes.
   const shape = () => `${world.pen.long} ${!!two()}`;
@@ -1063,7 +1103,9 @@
 
   let veil = 0;
   function draw(dt) {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    follow(dt);
+    const k = scale / home.scale;
+    ctx.setTransform(k, 0, 0, k, ox - home.ox * k, oy - home.oy * k);
     ctx.drawImage(ground, 0, 0);
     useWorld(ctx);
     drawFence(false);
@@ -1139,6 +1181,6 @@
 
   globalThis.game = {
     get world() { return world; },
-    get view() { return { x: ox / dpr, y: oy / dpr, r: ((world.pen.r + 0.2) * scale) / dpr }; },   // the pen, in page pixels
+    get view() { return { x: ox / dpr, y: oy / dpr, r: ((world.pen.r + 0.2) * scale) / dpr, m: scale / dpr }; },   // the pen, in page pixels
   };   // handy in the console
 })();
