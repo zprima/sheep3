@@ -495,7 +495,8 @@
     const block = down && ['Come by', 'Away'].includes(T.word(world)) ? Math.sign(off) : 0;
     const tangent = world.zone.handlerAt + (block * Math.PI) / 2;
     const since = world.time - world.whip.crackAt, out = world.whip.out || since < 0.35;
-    if (out) whipAt = Math.atan2(world.dog.y - h.y, world.dog.x - h.x);
+    // Never at the dog: it is a noise, made out to the side, behind him so the way ahead stays open.
+    if (out) whipAt = Math.atan2(world.dog.y - h.y, world.dog.x - h.x) + (world.mind.mode === 'flank' ? -world.mind.dir : hand) * 70 * T.DEG;
     else if (block) whipAt = tangent;
     // It is held in the hand on the side it points to, and changes hands while it is down.
     const rel = whipAt - h.heading, side = Math.sin(rel) < -0.2 ? -1 : 1;
@@ -816,11 +817,13 @@
   function resize() {
     const W = innerWidth, H = innerHeight, sharp = devicePixelRatio || 1;
     // Phones get their full 3x sharpness as long as that stays cheap to draw.
-    dpr = Math.max(Math.min(2, sharp), Math.min(3, sharp, Math.sqrt(3.2e6 / (W * H))));
+    dpr = Math.max(Math.min(2, sharp), Math.min(3, sharp, Math.sqrt(4e6 / (W * H))));
     const root = document.documentElement;
     canvas.width = Math.max(1, Math.round(W * dpr));
     canvas.height = Math.max(1, Math.round(H * dpr));
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
+    // Safari on the iPhone smooths a canvas that already fits the screen pixel for pixel, which blurs it.
+    canvas.style.imageRendering = dpr === sharp && Number.isInteger(sharp) ? 'pixelated' : 'auto';
     const wide = W > H;
     root.classList.toggle('touch', touch);
     root.classList.toggle('wide', wide);

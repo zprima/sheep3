@@ -14,7 +14,8 @@
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
   }
-  canvas { position: fixed; left: 0; top: 0; touch-action: none; }
+  /* Pixelated from the very first drawing: iPhone Safari otherwise shows a blurred canvas. See resize(). */
+  canvas { position: fixed; left: 0; top: 0; touch-action: none; image-rendering: pixelated; }
   [hidden] { display: none !important; }
   #lesson {
     position: fixed; left: 20px; bottom: 20px; box-sizing: border-box;
@@ -150,8 +151,8 @@
   <button id="card-go" type="button">Start</button>
 </div></div>
 <!-- Raise v with each release, so phones do not mix new and cached files. -->
-<script src="sim.js?v=8"></script>
-<script src="training.js?v=8"></script>
-<script src="game.js?v=8"></script>
+<script src="sim.js?v=9"></script>
+<script src="training.js?v=9"></script>
+<script src="game.js?v=9"></script>
 </body>
 </html>
