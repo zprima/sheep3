@@ -13,17 +13,26 @@
   const REACH = 100 * DEG;            // past this the handler is behind the sheep
   const WALK = 3.2;                   // handler's top speed
 
-  function create() {
+  const EXIT = { x: -(PEN - 0.7), y: -1.5 }; // inside the gate, where you lead him out
+
+  // The pen set up for a lesson. In the first one you still have to walk to the sheep.
+  function create(step = 0) {
     const w = createWorld();
     const spots = [[-1, -0.5], [0.9, -0.8], [0.1, 0.7]];
     w.sheep.forEach((s, i) => { s.x = spots[i][0]; s.y = spots[i][1]; });
-    Object.assign(w.handler, { x: 0, y: 3.4, heading: Math.PI / 2 });
+    Object.assign(w.handler, { x: 0, y: LESSONS[step].restless ? 10.1 : 3.4, heading: Math.PI / 2 });
     Object.assign(w.dog, { x: 0, y: 12.4, heading: -Math.PI / 2, still: 9, crouch: 1 });
     w.mind = {
-      mode: 'down',                   // down | flank | bring
-      dir: 1, radius: WORK, grace: 0, head: 0, behind: 0, asked: 0, startled: 0, loose: 0,
+      mode: 'down',                   // down | flank | bring | leash
+      dir: 1, radius: WORK, grace: 0, head: 0, behind: 0, startled: 0, loose: 0,
+      itch: 0,                        // lying down, but thinking about getting up
+      sent: -9, thanked: false, happy: 0,
     };
-    w.lesson = { step: 0, progress: 0, lastDir: 0, moved: 0, gate: 0, cracked: false, cornered: false };
+    w.lesson = {
+      step, progress: 0, lastDir: step ? 1 : 0, moved: 0, gate: 0, cracked: false, cornered: false,
+      brought: false, push: false,    // sheep delivered; time to step in on the dog
+      heat: 0, reset: false, resets: 0, calm: 0,
+    };
     w.whip = { out: false, crackAt: -9 };    // neutral at the side unless held out
     w.advice = { text: '', next: '', since: 0, at: -9, step: -1 };
     w.said = null;                    // { word, by, at, ok }
@@ -57,30 +66,40 @@
   // What the space bar would say right now.
   function word(w) {
     const z = w.zone, m = w.mind;
-    if (m.mode !== 'down') return 'Lie down';
+    if (m.mode === 'leash') return 'Good boy';
+    if (m.mode === 'flank') {
+      const justSent = !m.thanked && w.time - m.sent < 3 && z.part !== 'head';
+      return justSent || (z.part === 'shoulder' && z.dogOut > PRESSURE) ? 'Good boy' : 'Lie down';
+    }
+    if (m.mode === 'bring' || LESSONS[w.lesson.step].restless) return 'Lie down';
+    if (w.lesson.brought && LESSONS[w.lesson.step].leash && toDog(w) < 2.2) return 'Leash on';
     if (z.part === 'behind') return 'Walk up';
     if (z.out < 0.6 || Math.abs(z.offset) < 9 * DEG) return null;      // not blocking a side
     return z.offset > 0 ? 'Away' : 'Come by';
   }
 
+  const toDog = (w) => Math.hypot(w.handler.x - w.dog.x, w.handler.y - w.dog.y);
+
   function speak(w) {
     const m = w.mind, z = w.zone, said = word(w);
     let ok = true;
     if (!said) ok = false;
+    else if (said === 'Good boy') { m.thanked = true; m.happy = 6; }      // he relaxes and holds his distance longer
+    else if (said === 'Leash on') m.mode = 'leash';
     else if (said === 'Walk up') { m.mode = 'bring'; w.lesson.moved = 0; }
     else if (said === 'Lie down' && w.whip.out) ok = false;   // whip out says go, not stop
     else if (said === 'Lie down') {
-      if (m.mode === 'bring' || z.part === 'head') m.mode = 'down';
-      else if (z.part === 'shoulder' && z.dogOut > PRESSURE) m.asked = 0.9;
+      // He hears it at his head, or in the moment after the whip has his attention.
+      if (m.mode !== 'flank' || z.part === 'head' || m.startled > 0) { m.mode = 'down'; m.itch = 0; }
       else ok = false;                                      // too wound up to listen
     } else {
       m.mode = 'flank';
       m.dir = said === 'Come by' ? 1 : -1;
       m.radius = Math.max(z.dogOut, WORK - 1);
       m.grace = 1.6;                                        // time to walk to the shoulder
-      m.head = m.behind = m.asked = 0;
+      m.head = m.behind = 0;
+      m.sent = w.time; m.thanked = false;
     }
-    if (m.mode === 'down') m.asked = 0;
     w.said = { word: said || 'Which way?', at: w.time, ok };
     return ok;
   }
@@ -98,7 +117,7 @@
       w.said.word = 'He was lying down!'; w.said.ok = false;
       return;
     }
-    m.asked = 0; m.startled = 2.2; m.loose = 0;             // a pause to get back to his shoulder
+    m.thanked = false; m.startled = 2.2; m.loose = 0;             // a pause to get back to his shoulder
     m.radius = z.part === 'shoulder' ? WORK : Math.min(WORK, Math.max(m.radius, z.dogOut) + 3);
     m.grace = Math.max(m.grace, 2.4);
     if (z.part === 'shoulder' && z.dogOut < PRESSURE + 0.8) w.lesson.cracked = true;
@@ -107,7 +126,18 @@
   // The dog's own decisions, given back as a direction and a speed.
   function think(w, dt) {
     const m = w.mind, d = w.dog, h = w.handler, z = w.zone;
-    if (m.mode === 'down') return { x: 0, y: 0 };
+    if (m.mode === 'down') {
+      // Early on his stay does not last. He gets up, and goes if nobody reminds him.
+      if (LESSONS[w.lesson.step].restless) m.itch += 0.5 * dt; else m.itch = 0;
+      if (m.itch > 1) d.still = 0;
+      if (m.itch > 3) { m.mode = 'flank'; m.dir = z.offset > 0 ? -1 : 1; m.radius = WORK; m.grace = 1; m.head = m.behind = m.itch = 0; }
+      return { x: 0, y: 0 };
+    }
+    if (m.mode === 'leash') {                               // at heel
+      const dx = h.x - d.x, dy = h.y - d.y, far = Math.hypot(dx, dy);
+      return far < 1.3 ? { x: 0, y: 0 } : { x: dx, y: dy, speed: Math.min(4, 2.5 * far) };
+    }
+    m.happy = Math.max(0, m.happy - dt);
     m.grace = Math.max(0, m.grace - dt);
     m.startled = Math.max(0, m.startled - dt);
 
@@ -144,17 +174,13 @@
     } else if (z.part === 'back') {
       // He drifts in gently at first, and faster the longer he is let.
       m.head = 0; m.loose += dt;
-      if (!m.grace) m.radius = Math.max(2.4, m.radius - clamp(m.loose / 3, 0.3) * 2.8 * dt);
+      if (!m.grace) m.radius = Math.max(2.4, m.radius - clamp(m.loose / 3, 0.3) * (m.happy ? 1.4 : 2.8) * dt);
     } else if (z.part === 'none') {
       m.radius = Math.max(4, m.radius - 0.6 * dt);
     }
     // Nobody in the way: a settled dog brings the sheep, a hot one just keeps coming.
     if (m.behind > 0.5 && m.radius > 5) m.mode = 'bring';
     else if (z.part === 'behind') m.radius = Math.max(2.4, m.radius - 0.8 * dt);
-    if (m.asked > 0) {
-      m.asked -= dt; speed = 2.2;
-      if (m.asked <= 0 || z.part === 'head') { m.mode = 'down'; m.asked = 0; return { x: 0, y: 0 }; }
-    }
     speed += 2.2 * clamp((PRESSURE - z.dogOut) / 3);        // the tighter, the hotter
     speed = Math.min(speed, 1.6 * Math.max(z.dogOut, 2.6));  // but small circles are slow ones
     if (m.startled) speed = Math.min(speed, 0.45 * Math.max(z.dogOut, 5));  // easy to catch up with
@@ -210,46 +236,100 @@
   const sendAgain = (w) => (word(w) === 'Walk up' ? 'He is waiting. Come round to his side of the sheep, then send him.'
     : word(w) ? `He is waiting. Say “${word(w)}” to send him off again.` : 'He is waiting. Step to one side and send him off again.');
 
+  const atShoulder = (w) => (w.mind.mode === 'down' ? sendAgain(w)
+    : !w.mind.thanked && w.time - w.mind.sent < 3 && w.zone.dogOut > PRESSURE ? 'He went the right way. Tell him “Good boy” straight away.' : {
+      shoulder: w.zone.dogOut < PRESSURE ? 'Good, stay there. Your shoulder pressure is pushing him back out.'
+        : 'Good. Keep walking round with him, between him and the sheep.',
+      head: 'Too far ahead: that stops or turns him. Let him catch up.',
+      back: w.zone.dogOut < 5 ? 'He is in tight. Crack the whip to check him, then get to his shoulder.'
+        : 'You are behind him, so he is cutting in. Hurry up to his shoulder.',
+      behind: 'The sheep are between you. Get back on the dog’s side.',
+      none: 'Step out of the sheep, towards the dog.',
+    }[w.zone.part]);
+
+  // Letting him bring the sheep: used as a reward, and once more to finish.
+  const reward = (w, enough) => {
+    const m = w.mind, l = w.lesson;
+    if (m.mode === 'flank') return lieFirst(w);
+    if (m.mode === 'down') return w.zone.part === 'behind' ? 'Say “Walk up” and let him come.' : 'This is his reward. Walk round behind the sheep, so they are between you.';
+    if (l.moved >= enough) return 'Well done, both of you. Lie him down.';
+    return l.cornered ? 'You are out of room. Walk back towards the middle, he will bring them after you.' : 'Walk backwards, away from him. He brings them to you.';
+  };
+
+  // What the marks on the ground mean.
+  const MARKS = {
+    spot: 'Where to stand: between him and the sheep.',
+    line: 'Your pressure, running from you to him. The dot shows which part of him you are pressing on.',
+    inner: 'Pressure zone. Sheep move when he comes in here, and it turns amber while he is inside.',
+    outer: 'Comfort zone. Out here he can work without upsetting them.',
+    block: 'The places to stand to block a side. The bright one is the side you are blocking.',
+    arrow: 'The way he is going, or will go if you send him now.',
+    clock: 'Picture a clock with the sheep in the middle. “Come by” is clockwise, “Away” is counterclockwise.',
+    shoulder: 'Cream: stand here to press on his shoulder. He keeps his distance.',
+    head: 'Blue: too far ahead, at his head. He stops or turns back.',
+    back: 'Orange: too far behind, at his back end. He comes in tight and goes for the sheep.',
+    balance: 'The balance line. You are at 6 o’clock, the sheep are in the middle, and he belongs at 12.',
+    dots: 'Your path. The ringed dot is the next one.',
+    push: 'Step towards him here to push him out, then let go and walk on.',
+    exit: 'The way out, once he is on the leash.',
+  };
+
   const LESSONS = [
     {
+      title: 'Walk to the sheep', restless: true,
+      why: 'You are the handler, and your dog is lying at the fence. Walk backwards to the sheep with your eyes on him. Stay between them, so he cannot run straight in.',
+      marks: ['spot', 'line', 'inner', 'outer'],
+      hint: (w) => (w.mind.mode !== 'down' ? `He broke his stay. ${lieFirst(w)}`
+        : w.mind.itch > 1 ? 'He is getting up! Tell him to lie down again.'
+          : Math.abs(w.zone.offset) > 35 * DEG && w.zone.out < 5 ? 'Stay between him and the sheep.'
+            : 'Walk straight back to the sheep. If he starts to get up, tell him to lie down.'),
+      progress: (w) => 1 - (w.zone.out - 3.6) / 6.5,
+      done: (w) => w.mind.mode === 'down' && w.mind.itch <= 1 && w.zone.out < 3.6 && Math.abs(w.zone.offset) < 35 * DEG,
+    },
+    {
       title: 'Send him',
-      hint: (w) => (word(w) ? `You are blocking one side, so he will take the other. Say “${word(w)}”.`
-        : 'Step left or right to block the way you do not want him to go.'),
-      done: (w) => w.mind.mode === 'flank',
+      why: 'Your body tells him which way to go, and he learns the word along with it. Block the side you do not want. When he goes right, praise him that very moment: it is how he knows.',
+      marks: ['block', 'arrow', 'clock'],
+      hint: (w) => (w.mind.mode === 'down' ? (word(w) === 'Walk up' ? sendAgain(w)
+        : word(w) ? `You are blocking one side, so he will take the other. Say “${word(w)}”.`
+          : 'Step left or right to block the way you do not want him to go.')
+        : word(w) === 'Good boy' ? 'That is it! Praise him now: say “Good boy”.'
+          : w.zone.dogOut < 5 ? atShoulder(w) : 'Get to his shoulder, then praise him.'),
+      done: (w) => w.mind.mode === 'flank' && w.mind.thanked,
     },
     {
       title: 'Stay at his shoulder', circling: true,
-      hint: (w) => (w.mind.mode === 'down' ? sendAgain(w) : {
-        shoulder: w.zone.dogOut < PRESSURE ? 'Good, stay there. Your shoulder pressure is pushing him back out.'
-          : 'Good. Keep walking round with him, between him and the sheep.',
-        head: 'Too far ahead: that stops or turns him. Let him catch up.',
-        back: w.zone.dogOut < 5 ? 'He is in tight. Crack the whip to check him, then get to his shoulder.'
-          : 'You are behind him, so he is cutting in. Hurry up to his shoulder.',
-        behind: 'The sheep are between you. Get back on the dog’s side.',
-        none: 'Step out of the sheep, towards the dog.',
-      }[w.zone.part]),
+      why: 'Where you press on him decides what he does. Keep walking round with him, level with his shoulder. Falling behind is the most common mistake.',
+      marks: ['shoulder', 'head', 'back'],
+      hint: atShoulder,
       laps: 2,
     },
     {
-      title: 'Whip and “go back”', circling: true,
-      leans: true,
-      hint: (w) => (w.lesson.cracked ? 'That moved him out. The noise asks for room; it never touches him.'
-        : w.mind.mode !== 'flank' ? LESSONS[1].hint(w)
-          : w.zone.part === 'back' && w.zone.dogOut < 5 ? LESSONS[1].hint(w)
-          : w.zone.part !== 'shoulder' ? 'He is getting tight. Be at his shoulder before you crack the whip.'
-            : w.zone.dogOut > PRESSURE + 0.5 ? 'He has started leaning in. Stay at his shoulder and watch the inner ring.'
-              : 'Too tight. Crack the whip now.'),
-      done: (w) => w.lesson.cracked && w.zone.dogOut > 8,
+      title: 'Whip and “go back”', circling: true, leans: true,
+      why: 'The whip is a longer arm, never a punishment. If he comes in tight while you are at his shoulder, the crack asks him to go back out. When he gives the sheep room, praise him.',
+      marks: ['inner', 'shoulder'],
+      hint: (w) => (w.mind.mode !== 'flank' ? atShoulder(w)
+        : w.lesson.cracked ? (w.mind.thanked ? 'Good. Stay at his shoulder while he moves out.'
+          : word(w) === 'Good boy' ? 'He gave them room. Say “Good boy”.' : 'That moved him out. Stay at his shoulder, then praise him.')
+          : w.zone.part === 'back' && w.zone.dogOut < 5 ? atShoulder(w)
+            : w.zone.part !== 'shoulder' ? 'He is getting tight. Be at his shoulder before you crack the whip.'
+              : w.zone.dogOut > PRESSURE + 0.5 ? 'He has started leaning in. Stay at his shoulder and watch the inner ring.'
+                : 'Too tight. Crack the whip now.'),
+      done: (w) => w.lesson.cracked && w.mind.thanked && w.mind.mode === 'flank' && w.zone.dogOut > 8,
     },
     {
       title: 'Lie him down', circling: true,
+      why: 'Two or three times round is plenty. Step ahead until you reach his head, keep the whip still, and tell him. If he turns instead, stay in front of him and say it again.',
+      marks: ['head'],
       hint: lieFirst,
       done: (w) => w.mind.mode === 'down',
     },
     {
       title: 'Now the other way',
+      why: 'Most dogs like one side better and get tight on the other, so work both.',
+      marks: ['block', 'clock'],
       hint: (w) => {
-        if (w.mind.mode !== 'down') return w.mind.dir === w.lesson.lastDir ? 'Same way as before. Step to his head to turn him.' : LESSONS[1].hint(w);
+        if (w.mind.mode !== 'down') return w.mind.dir === w.lesson.lastDir ? 'Same way as before. Step to his head to turn him.' : atShoulder(w);
         const need = w.lesson.lastDir > 0 ? 'Away' : 'Come by';
         return word(w) === need ? `That is the side to block. Say “${need}”.` : `Block the other side this time, to send him “${need}”.`;
       },
@@ -257,34 +337,55 @@
     },
     {
       title: 'Give him the sheep',
-      hint: (w) => {
-        const m = w.mind;
-        if (m.mode === 'flank') return lieFirst(w);
-        if (m.mode === 'down') {
-          return w.zone.part === 'behind' ? 'Say “Walk up” and let him come.' : 'This is his reward. Walk round behind the sheep, so they are between you.';
-        }
-        return w.lesson.moved < 4 && w.lesson.cornered ? 'You are out of room. Walk back towards the middle, he will bring them after you.'
-          : w.lesson.moved < 4 ? 'Walk backwards, away from him. He brings them to you.' : 'Well done, both of you. Lie him down.';
-      },
-      progress: (w) => w.lesson.moved / 4,
-      done: (w) => w.lesson.moved >= 4 && w.mind.mode === 'down',
+      why: 'Bringing you the sheep is what he was born to do, so it is the best reward you have. Give it when he has kept his distance. Afterwards, go back to your place between him and the sheep.',
+      marks: ['balance', 'spot'],
+      hint: (w) => (!w.lesson.brought ? reward(w, 4)
+        : w.mind.mode !== 'down' ? lieFirst(w) : 'Now walk back to your place, between him and the sheep.'),
+      progress: (w) => (w.lesson.brought ? 0.8 : 0.8 * clamp(w.lesson.moved / 4)),
+      brings: 4,
+      done: (w) => w.lesson.brought && w.mind.mode === 'down' && w.zone.out > 1 && Math.abs(w.zone.offset) < 60 * DEG,
     },
     {
       title: 'Figure of eight',
-      hint: (w) => (w.mind.mode === 'bring' && w.zone.out > 4 ? 'Wait for the sheep, let him bring them up to you.'
-        : w.mind.mode === 'bring' ? 'Back along the dots. He swings side to side to keep the sheep coming to you.'
-        : w.mind.mode === 'down' ? (w.zone.part === 'behind' ? 'Say “Walk up”.' : 'Walk round behind the sheep, so they are between you.')
-          : 'You stepped between them. Get behind the sheep and he will bring them.'),
+      why: 'This teaches him balance: wherever you go, he finds the spot across from you. Walk backwards along the dots. At each end, step towards him to push him out, then let go and walk on.',
+      marks: ['dots', 'push', 'balance'],
+      hint: (w) => (w.mind.mode === 'down' ? (w.zone.part === 'behind' ? 'Say “Walk up”.' : 'Walk round behind the sheep, so they are between you.')
+        : w.lesson.push ? 'End of the loop. Step round the sheep towards him, to push him out.'
+          : w.mind.mode === 'flank' ? 'Now let go: get back behind the sheep, and he will bring them.'
+            : w.zone.out > 4 ? 'Wait for the sheep, let him bring them up to you.'
+              : 'Back along the dots. He swings side to side to keep the sheep coming to you.'),
       progress: (w) => w.lesson.gate / GATES.length,
       done: (w) => w.lesson.gate >= GATES.length,
     },
     {
-      title: 'End on a good note', circling: true,
-      hint: (w) => (w.mind.mode === 'bring' && !w.whip.out ? 'He did well. Lie him down.' : lieFirst(w)),
-      done: (w) => w.mind.mode === 'down',
+      title: 'End on a good note', leash: true,
+      why: 'Stop while it is going well. Let him bring you the sheep once more, lie him down, then go to him with the leash. Do not call him off the sheep: he may not come.',
+      marks: ['balance', 'exit'],
+      hint: (w) => (w.mind.mode === 'leash' ? 'Good dog. Walk him out through the gate on the left.'
+        : !w.lesson.brought ? reward(w, 3)
+          : w.mind.mode !== 'down' ? lieFirst(w)
+            : toDog(w) < 2.2 ? 'Put the leash on.' : 'Leave him lying there. Walk over to him.'),
+      progress: (w) => (w.mind.mode === 'leash' ? 0.8 : w.lesson.brought ? 0.6 : 0.6 * clamp(w.lesson.moved / 3)),
+      brings: 3,
+      done: (w) => w.mind.mode === 'leash' && Math.hypot(w.handler.x - EXIT.x, w.handler.y - EXIT.y) < 1.8,
     },
-    { title: 'Free practice', hint: () => 'That is a full session. Keep working him, or start a new session.' },
+    {
+      title: 'Free practice',
+      why: 'Mix what you have learned, both ways round, and reward him often. If it goes wrong, lie him down, think, and start again calmly. Going back a lesson is good training, not failure.',
+      marks: [],
+      hint: () => 'That is a full session. Keep working him, or start a new session.',
+    },
   ];
+
+  // When it gets heated: stop, settle, start again. That comes before any lesson.
+  function settle(w) {
+    const l = w.lesson, m = w.mind;
+    if (!l.reset) return null;
+    if (m.mode === 'down') return l.resets > 1 ? 'All calm again. You can also go back a lesson: the basics come first.' : 'Good. Take a breath, then start again calmly.';
+    return !w.whip.out && (m.startled > 0 || w.zone.part === 'head') ? 'Now tell him to lie down.'
+      : 'It is getting heated. Do not chase him: crack the whip once, then lie him down.';
+  }
+  const hint = (w) => settle(w) || LESSONS[w.lesson.step].hint(w);
 
   function teach(w, before, dt) {
     const l = w.lesson, z = w.zone, m = w.mind, L = LESSONS[l.step];
@@ -292,27 +393,40 @@
     if (L.laps && good && !(L.other && m.dir === l.lastDir)) {
       l.progress += Math.max(0, wrap(z.dogAt - before.dogAt) * m.dir) / (L.laps * Math.PI * 2);
     }
+    // Too long in tight, and it is time to stop and reset instead of battling on.
+    const hot = m.mode === 'flank' && z.dogOut < 4.5;
+    l.heat = hot ? l.heat + dt : Math.max(0, l.heat - 0.3 * dt);
+    if (l.heat > 7 && !l.reset) { l.reset = true; l.resets++; l.calm = 0; }
+    if (l.reset) {
+      if (m.mode === 'down') l.calm += dt;
+      if (good || m.mode === 'bring' || l.calm > 3) { l.reset = false; l.heat = 0; }
+    }
     // Out of room at the fence; stays so until the handler is well back in the pen.
     const far = Math.hypot(w.handler.x, w.handler.y);
     l.cornered = far > PEN - 3 || (l.cornered && far > 5);
     if (L.progress) l.progress = clamp(L.progress(w));
     if (m.mode === 'bring') l.moved += Math.hypot(z.c.x - before.c.x, z.c.y - before.c.y);
-    if (L.title === 'Figure of eight' && m.mode === 'bring') {
+    if (L.brings && l.moved >= L.brings && m.mode === 'down') l.brought = true;
+    if (l.push && m.mode === 'flank') l.push = false;       // he gave way
+    if (L.title === 'Figure of eight' && m.mode === 'bring' && !l.push) {
       const g = GATES[l.gate];
-      if (g && Math.hypot(w.handler.x - g.x, w.handler.y - g.y) < 1.5 && z.out < 4 && z.part === 'behind') l.gate++;
+      if (g && Math.hypot(w.handler.x - g.x, w.handler.y - g.y) < 1.5 && z.out < 4 && z.part === 'behind') {
+        l.gate++;
+        l.push = l.gate === 3 || l.gate === 9;              // the far end of each loop
+      }
     }
     if (L.laps ? l.progress >= 1 : L.done && L.done(w)) {
       if (L.title === 'Lie him down') l.lastDir = m.dir;
-      l.step++; l.progress = 0; l.moved = 0; l.gate = 0; l.cracked = false;
+      if (L.leash) return goTo(w, l.step + 1);              // he has left the pen: start afresh
+      l.step++; l.progress = 0; l.moved = 0; l.gate = 0; l.cracked = false; l.brought = false; l.push = false;
+      l.heat = 0; l.reset = false; l.resets = 0;
       l.wonAt = w.time;
     }
   }
 
   // Set the pen up afresh for a lesson, so the player can repeat one, skip one or go back.
   function goTo(w, step) {
-    Object.assign(w, create());
-    w.lesson.step = clamp(step, 0, LESSONS.length - 1);
-    w.lesson.lastDir = 1;
+    Object.assign(w, create(clamp(step, 0, LESSONS.length - 1)));
     if (!LESSONS[w.lesson.step].circling) return;
     // He is already on the move, with the handler at his shoulder.
     Object.assign(w.dog, { x: 0, y: 9.4, heading: Math.PI, still: 0, crouch: 0 });
@@ -335,13 +449,13 @@
 
   // The hint on show. It stays long enough to read, and ignores a moment's change of mind.
   function advise(w) {
-    const a = w.advice, now = LESSONS[w.lesson.step].hint(w);
+    const a = w.advice, now = hint(w), urgent = w.mind.itch > 1;
     if (now !== a.next) { a.next = now; a.since = w.time; }
     const read = w.time - a.at > 1.8 && w.time - a.since > 0.3;
-    if (a.step !== w.lesson.step || (a.next !== a.text && read)) {
+    if (a.step !== w.lesson.step || (a.next !== a.text && (read || urgent))) {
       a.step = w.lesson.step; a.text = a.next; a.at = w.time;
     }
   }
 
-  globalThis.Training = { create, step, goTo, word, LESSONS, GATES, PRESSURE, WORK, SHOULDER, WHIP_REACH, REACH, DEG };
+  globalThis.Training = { create, step, goTo, word, hint, LESSONS, MARKS, GATES, EXIT, PRESSURE, WORK, SHOULDER, WHIP_REACH, REACH, DEG };
 })();

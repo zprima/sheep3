@@ -18,7 +18,7 @@ function hold(w, degrees, r = 2.5) {
   w.handler.x = z.c.x + Math.cos(a) * r; w.handler.y = z.c.y + Math.sin(a) * r;
 }
 function circling(dir = 1) {
-  const w = T.create();
+  const w = T.create(1);
   hold(w, -dir * 25); w.mind.dir = 1;
   T.step(w, STAY, false, DT); T.step(w, STAY, true, DT);
   return w;
@@ -33,7 +33,7 @@ function keep(w, degrees, secs, each) {
   const clock = many(() => circling(1).mind), anti = many(() => circling(-1).mind);
   check('block his left, he goes come by (clockwise)', clock.filter((m) => m.mode === 'flank' && m.dir === 1).length, clock.every((m) => m.mode === 'flank' && m.dir === 1), '40 of 40');
   check('block his right, he goes away (counterclockwise)', anti.filter((m) => m.mode === 'flank' && m.dir === -1).length, anti.every((m) => m.mode === 'flank' && m.dir === -1), '40 of 40');
-  const w = T.create(); T.step(w, STAY, true, DT);
+  const w = T.create(1); T.step(w, STAY, true, DT);
   check('block neither, he stays and is puzzled', w.mind.mode, w.mind.mode === 'down' && !w.said.ok, 'down');
 }
 // The three pressure points
@@ -57,14 +57,14 @@ function keep(w, degrees, secs, each) {
   const crackAt = (deg) => mean(many(() => { const w = tight(); hold(w, deg); T.step(w, STAY, false, DT); T.step(w, { x: 0, y: 0, whip: true }, false, DT); return keep(w, deg, 1.2).zone.dogOut; }));
   const good = crackAt(0), late = crackAt(-60);
   check('whip from the shoulder against from behind', `${good.toFixed(1)} and ${late.toFixed(1)} m`, good > late + 0.5 && good > 5, 'further out from the shoulder');
-  const off = many(() => { const w = T.create(); T.step(w, { x: 0, y: 0, whip: true }, false, DT); return w.mind.mode === 'flank'; });
+  const off = many(() => { const w = T.create(1); T.step(w, { x: 0, y: 0, whip: true }, false, DT); return w.mind.mode === 'flank'; });
   check('moving the whip while he lies down sets him off', off.filter(Boolean).length, off.every(Boolean), '40 of 40');
   const arm = many(() => { const w = circling(); keep(w, 0, 3); hold(w, -40); T.step(w, STAY, false, DT); const a = w.zone.part; T.step(w, { x: 0, y: 0, whip: true }, false, DT); return a === 'back' && w.zone.part === 'shoulder'; });
   check('held out, it works as a longer arm', arm.filter(Boolean).length, arm.every(Boolean), '40 of 40');
 }
 // Walking: a half-pushed thumb stick is slower, a diagonal is no faster
 {
-  const pace = (x, y) => { const w = T.create(); w.handler.x = w.handler.y = 0; for (let t = 0; t < 1; t += DT) T.step(w, { x, y }, false, DT); return w.handler.speed; };
+  const pace = (x, y) => { const w = T.create(1); w.handler.x = w.handler.y = 0; for (let t = 0; t < 1; t += DT) T.step(w, { x, y }, false, DT); return w.handler.speed; };
   const full = pace(1, 0), half = pace(0.5, 0), slant = pace(1, 1);
   check('walk full, half, diagonal', [full, half, slant].map((v) => v.toFixed(1)).join(', ') + ' m/s', Math.abs(half - full / 2) < 0.05 && Math.abs(slant - full) < 0.05, 'half as fast, same');
 }
@@ -77,7 +77,7 @@ function keep(w, degrees, secs, each) {
 // Giving him the sheep: he stays opposite and brings them
 {
   const r = many(() => {
-    const w = T.create(), z = w.zone;
+    const w = T.create(1), z = w.zone;
     w.handler.x = 0; w.handler.y = -3; T.step(w, STAY, false, DT); T.step(w, STAY, true, DT);
     const from = w.zone.c.y, off = [];
     for (let t = 0; t < 9; t += DT) {
@@ -91,21 +91,63 @@ function keep(w, degrees, secs, each) {
   check('  staying opposite you, within', off.toFixed(0) + ' deg', off < 30, 'under 30');
 }
 // Whole session, played by following the hints with arrow keys
-function player(w){const z=w.zone,m=w.mind,h=w.handler,l=w.lesson,L=T.LESSONS[l.step].title;let tx=h.x,ty=h.y,say=false,whip=false;
- const at=(a,r)=>{// walk round, not through
-  let d=wrap(a-z.handlerAt);const q=z.handlerAt+Math.max(-.6,Math.min(.6,d));tx=z.c.x+Math.cos(q)*r;ty=z.c.y+Math.sin(q)*r};
- const calmdown=()=>{at(z.dogAt+m.dir*.9,2.6);if(z.part==='head')say=true};
- const circle=L==='Stay at his shoulder'||L.startsWith('Whip');
- if(circle&&m.mode==='down'){const q=wrap(z.handlerAt-z.dogAt)<0?-1:1;at(z.dogAt+q*.4,2.6);const wd=T.word(w);say=!!wd&&wd!=='Walk up'}
- else if(L==='Now the other way'&&m.mode==='flank'&&m.dir===l.lastDir)at(z.dogAt+m.dir*.9,2.6);
- else if(L==='Send him'||L==='Now the other way'&&m.mode==='down'){const dir=l.lastDir?-l.lastDir:1;at(z.dogAt-dir*.4,2.6);const wd=T.word(w);say=wd===(dir>0?'Come by':'Away')}
- else if(L==='Stay at his shoulder'||L==='Now the other way'||L.startsWith('Whip'))at(z.dogAt+m.dir*.05,2.4);
- else if(L==='Lie him down')calmdown();
- else if(L==='Give him the sheep'){if(m.mode==='flank')calmdown();else if(m.mode==='down'){at(z.dogAt+Math.PI,3);say=z.part==='behind'}else if(l.moved<4){const g=l.cornered?{x:0,y:0}:{x:h.x+(h.x-z.c.x),y:h.y+(h.y-z.c.y)};tx=g.x;ty=g.y;if(z.out>4){tx=h.x;ty=h.y}}else say=true}
- else if(L==='Figure of eight'){if(m.mode==='down'){at(z.dogAt+Math.PI,3);say=z.part==='behind'}else if(m.mode==='bring'){const g=T.GATES[l.gate];if(z.out<4){tx=g.x;ty=g.y}}else at(z.dogAt+Math.PI,3)}
- else if(L==='End on a good note'){if(m.mode==='bring')say=true;else calmdown()}
- const dx=tx-h.x,dy=ty-h.y;return{i:{x:Math.abs(dx)>.2?Math.sign(dx)*(Math.abs(dx)>.4*Math.abs(dy)):0,y:Math.abs(dy)>.2?Math.sign(dy)*(Math.abs(dy)>.4*Math.abs(dx)):0,whip:m.mode==='flank'&&(z.dogOut<5||L.startsWith('Whip')&&z.part==='shoulder'&&z.dogOut<6.4&&!l.cracked)&&w.time-w.whip.crackAt>1.5},say}}
-
+function player(w) {
+  const z = w.zone, m = w.mind, h = w.handler, l = w.lesson, D = Math.hypot, L = T.LESSONS[l.step].title;
+  const word = T.word(w), head = m.startled > 0 || z.part === 'head';
+  let tx = h.x, ty = h.y, say = false, whip = false;
+  const at = (a, r) => {                                  // walk round the sheep, not through them
+    const q = z.handlerAt + Math.max(-0.6, Math.min(0.6, wrap(a - z.handlerAt)));
+    tx = z.c.x + Math.cos(q) * r; ty = z.c.y + Math.sin(q) * r;
+  };
+  const lie = () => { if (m.mode === 'flank') { at(z.dogAt + m.dir * 0.9, 2.6); say = head && word === 'Lie down'; } else say = m.mode === 'bring'; };
+  const send = (dir) => { at(z.dogAt - dir * 0.4, 2.6); say = word === (dir > 0 ? 'Come by' : 'Away'); };
+  const follow = () => at(z.dogAt + m.dir * 0.05, 2.4);
+  const behind = () => { at(z.dogAt + Math.PI, 3); say = word === 'Walk up'; };
+  const reward = (enough) => {
+    if (m.mode === 'flank') lie();
+    else if (m.mode === 'down') behind();
+    else if (l.moved >= enough) say = true;
+    else if (l.cornered) { tx = 0; ty = 0; }
+    else if (z.out <= 4) { tx = h.x + (h.x - z.c.x); ty = h.y + (h.y - z.c.y); }
+  };
+  if (l.reset && m.mode === 'flank') { lie(); whip = !m.startled; }
+  else if (l.reset && m.mode === 'down') say = false;
+  else if (L === 'Walk to the sheep') { if (m.mode === 'down') { at(z.dogAt, 2.8); say = m.itch > 1; } else lie(); }
+  else if (L === 'Send him') { if (m.mode === 'down') send(1); else { follow(); say = word === 'Good boy'; } }
+  else if (L === 'Stay at his shoulder') { if (m.mode === 'down') send(1); else { follow(); say = word === 'Good boy' && !m.thanked; } }
+  else if (L.startsWith('Whip')) {
+    if (m.mode === 'down') send(1);
+    else { follow(); say = l.cracked && word === 'Good boy' && !m.thanked; whip = !l.cracked && z.part === 'shoulder' && z.dogOut < 6.4; }
+  } else if (L === 'Lie him down') lie();
+  else if (L === 'Now the other way') {
+    if (m.mode === 'down') send(-l.lastDir);
+    else if (m.mode === 'flank' && m.dir === l.lastDir) at(z.dogAt + m.dir * 0.9, 2.6);
+    else { follow(); say = word === 'Good boy' && !m.thanked; }
+  } else if (L === 'Give him the sheep') {
+    if (!l.brought) reward(4); else if (m.mode === 'down') at(z.dogAt, 2.6); else lie();
+  } else if (L === 'Figure of eight') {
+    if (m.mode === 'down') behind();
+    else if (l.push) at(z.dogAt, 2.6);
+    else if (m.mode === 'flank') at(z.dogAt + Math.PI, 3);
+    else if (z.out < 4) { tx = T.GATES[l.gate].x; ty = T.GATES[l.gate].y; }
+  } else if (L === 'End on a good note') {
+    if (m.mode === 'leash') { tx = T.EXIT.x; ty = T.EXIT.y; }
+    else if (!l.brought) reward(3);
+    else if (m.mode !== 'down') lie();
+    else if (word === 'Leash on') say = true;
+    else if (Math.abs(z.offset) < 0.8) { tx = w.dog.x; ty = w.dog.y; } else at(z.dogAt, 3);
+  }
+  whip = m.mode === 'flank' && (whip || z.dogOut < 5) && w.time - w.whip.crackAt > 1.5;
+  const dx = tx - h.x, dy = ty - h.y;
+  return {
+    i: {
+      x: Math.abs(dx) > 0.2 && Math.abs(dx) > 0.4 * Math.abs(dy) ? Math.sign(dx) : 0,
+      y: Math.abs(dy) > 0.2 && Math.abs(dy) > 0.4 * Math.abs(dx) ? Math.sign(dy) : 0,
+      whip,
+    },
+    say: say && !whip,
+  };
+}
 {
   const runs = many(() => {
     const w = T.create(); let cool = 0, t = 0;
@@ -119,15 +161,15 @@ function player(w){const z=w.zone,m=w.mind,h=w.handler,l=w.lesson,L=T.LESSONS[l.
   const ok = runs.filter((t) => t < 240).length;
   check('following the hints finishes the session', `${ok} of 30`, ok === 30, '30 of 30');
   check('  time taken', mean(runs).toFixed(0) + ' s', mean(runs) < 150, 'under 150');
-  const idle = many(() => { const w = T.create(); T.step(w, { x: -1, y: 0 }, false, DT); for (let t = 0; t < 40; t += DT) T.step(w, t < 0.4 ? { x: -1, y: 0 } : STAY, t > 0.5 && w.lesson.step === 0, DT); return w.lesson.step; });
-  check('sending him and standing still gets no further than lesson', Math.max(...idle) + 1, Math.max(...idle) <= 1, '2');
+  const idle = many(() => { const w = T.create(1); T.step(w, { x: -1, y: 0 }, false, DT); for (let t = 0; t < 40; t += DT) T.step(w, t < 0.4 ? { x: -1, y: 0 } : STAY, t > 0.5 && w.lesson.step <= 1, DT); return w.lesson.step; });
+  check('sending him and standing still gets no further than lesson', Math.max(...idle) + 1, Math.max(...idle) <= 2, '3');
 }
 // A player who loses him: stands still until he is in tight, then does as told
 {
   const back = many(() => {
     const w = T.create(); let cool = 0, t = 0, lost = 0;
     for (; t < 240 && w.lesson.step < T.LESSONS.length - 1; t += DT) {
-      if (w.lesson.step === 1 && w.lesson.progress > 0.1 && lost < 6) { lost += DT; T.step(w, STAY, false, DT); continue; }
+      if (w.lesson.step === 2 && w.lesson.progress > 0.1 && lost < 6) { lost += DT; T.step(w, STAY, false, DT); continue; }
       const p = player(w), say = p.say && cool <= 0;
       cool = say ? 0.6 : cool - DT;
       T.step(w, p.i, say, DT);
@@ -152,7 +194,7 @@ function player(w){const z=w.zone,m=w.mind,h=w.handler,l=w.lesson,L=T.LESSONS[l.
       while (queue.length && queue[0].at <= t) { input = queue.shift(); if (input.say && t > cool) { say = true; cool = t + 0.8; } }
       T.step(w, input, say, DT);
       if (w.advice.text !== text) {
-        if (text && t - shownAt < 1.7 && w.lesson.step === step) short++;
+        if (text && t - shownAt < 1.7 && w.lesson.step === step && step > 0) short++;
         text = w.advice.text; shownAt = t; step = w.lesson.step;
       }
     }
@@ -169,7 +211,7 @@ function player(w){const z=w.zone,m=w.mind,h=w.handler,l=w.lesson,L=T.LESSONS[l.
   const R = (a, b) => a + Math.random() * (b - a);
   const spot = (r) => { const a = R(0, Math.PI * 2), q = Math.sqrt(Math.random()) * r; return { x: Math.cos(a) * q, y: Math.sin(a) * q }; };
   const mess = (step) => {
-    const w = T.create();
+    const w = T.create(1);
     for (let tries = 0; tries < 50; tries++) {
       T.goTo(w, step);
       const together = Math.random() < 0.5, c = spot(11);
@@ -187,7 +229,7 @@ function player(w){const z=w.zone,m=w.mind,h=w.handler,l=w.lesson,L=T.LESSONS[l.
     for (let i = 0; i < 100; i++) {
       const w = mess(step); let t = 0, cool = 0;
       for (; w && t < 120 && w.lesson.step === step; t += DT) {
-        if (!L.hint(w)) blank++;
+        if (!T.hint(w)) blank++;
         const p = player(w), say = p.say && cool <= 0;
         cool = say ? 0.6 : cool - DT;
         T.step(w, p.i, say, DT);
@@ -196,7 +238,7 @@ function player(w){const z=w.zone,m=w.mind,h=w.handler,l=w.lesson,L=T.LESSONS[l.
       slow = Math.max(slow, t);
     }
     check(`from a mess: ${L.title}`, `${100 - stuck} of 100, slowest ${slow.toFixed(0)} s, ${blank} blank hints`, !stuck && !blank, 'all 100, no blank hints');
-    const j = T.create(); T.goTo(j, step); T.step(j, STAY, false, DT);
+    const j = T.create(1); T.goTo(j, step); T.step(j, STAY, false, DT);
     if (j.lesson.step !== step) check(`  jumping to: ${L.title}`, 'skipped past', false, 'stays there');
   });
 }

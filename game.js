@@ -15,7 +15,11 @@
   let bold = 1;             // guide lines get thicker as the pen gets smaller
   let world = T.create();
   let guides = true, saying = false, touch = false;
-  const jump = (step) => { T.goTo(world, step); eye = null; el('menu').hidden = true; };
+  const jump = (step) => {
+    const same = step === world.lesson.step;
+    T.goTo(world, step); eye = null; el('menu').hidden = true;
+    if (same) closeCard(); else openCard(world.lesson.step);
+  };
   const again = () => jump(world.lesson.step === T.LESSONS.length - 1 ? 0 : world.lesson.step);
   const dust = [];
 
@@ -27,7 +31,11 @@
   let whipKey = false;
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (!e.repeat && e.key >= '1' && e.key <= String(T.LESSONS.length)) return jump(e.key - 1);
+    if (!e.repeat && /^[1-9]$/.test(e.key)) return jump(e.key - 1);
+    if (!el('card').hidden) {
+      if (!e.repeat && [' ', 'Enter', 'Escape'].includes(e.key)) { e.preventDefault(); dismiss(); return; }
+      if (!['n', 'b'].includes(e.key.toLowerCase())) return;       // the rest may scroll the card
+    }
     if (!el('menu').hidden) { if (e.key === 'Escape') el('menu').hidden = true; return; }     // its buttons need the keys
     if (e.key === ' ') { e.preventDefault(); if (!e.repeat) saying = true; return; }
     if (e.key.toLowerCase() === 'w') { whipKey = true; pressedAt.w = pressedAt.w && e.repeat ? pressedAt.w : performance.now(); return; }
@@ -125,14 +133,61 @@
     const pick = e.target.dataset.do, step = e.target.dataset.step;
     if (step) return jump(Number(step));
     if (!pick && e.target !== menu) return;
+    if (pick === 'key') { menu.hidden = true; return openCard(null); }
     if (pick === 'again') again();
     if (pick === 'guides') guides = !guides;
     menu.hidden = true;
   });
   // Older iPhones zoom and scroll the page in spite of touch-action.
   for (const type of ['gesturestart', 'touchmove']) {
-    document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+    document.addEventListener(type, (e) => { if (type !== 'touchmove' || !e.target.closest('#card-text')) e.preventDefault(); }, { passive: false });
   }
+
+  // ---------- lesson cards ----------
+  // Before a lesson, a card says why it matters and what its lines mean. The game waits.
+  const svg = (inner) => `<svg viewBox="0 0 44 32" aria-hidden="true" fill="none" stroke-linecap="round">${inner}</svg>`;
+  const dash = 'stroke-dasharray="4 4" stroke-linecap="butt"';
+  const ICONS = {
+    spot: '<circle cx="22" cy="16" r="8" stroke="#fff6cf" stroke-width="2.5"/><circle cx="22" cy="16" r="2.5" fill="#fff6cf"/>',
+    line: '<path d="M7 25 36 8" stroke="#fff6cf" stroke-width="2.5"/><circle cx="36" cy="8" r="4.5" fill="#fff6cf" stroke="#26301c" stroke-width="2"/>',
+    inner: `<circle cx="22" cy="16" r="12" fill="#ff9a3d66" stroke="#ffb766" stroke-width="2" ${dash}/>`,
+    outer: `<path fill="#ffffff40" fill-rule="evenodd" d="M0 0h44v32H0zM22 7a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/><circle cx="22" cy="16" r="9" stroke="#fff" stroke-width="1.5" ${dash}/>`,
+    block: '<path d="M6 13Q12 23 19 25" stroke="#fff6cf" stroke-width="3.5"/><path d="M38 13Q32 23 25 25" stroke="#fff6cf66" stroke-width="3.5"/>',
+    arrow: `<path d="M6 22Q18 6 32 12" stroke="#fff" stroke-width="2.5" ${dash}/><path d="M40 17 30 17 34 7z" fill="#fff"/>`,
+    clock: '<circle cx="22" cy="16" r="11" stroke="#fff" stroke-width="2"/><path d="M22 9v7l5 3" stroke="#fff" stroke-width="2"/>',
+    shoulder: '<path d="M8 22Q22 8 36 22" stroke="#fff6cf" stroke-width="5"/>',
+    head: '<path d="M8 22Q22 8 36 22" stroke="#a9d8ff" stroke-width="4"/>',
+    back: '<path d="M8 22Q22 8 36 22" stroke="#ffb766" stroke-width="4"/>',
+    balance: `<path d="M22 3v26" stroke="#fff6cf" stroke-width="2.5" ${dash}/><circle cx="22" cy="16" r="4" fill="#f5f0e2"/>`,
+    dots: '<g fill="#fff6cf"><circle cx="8" cy="20" r="2"/><circle cx="16" cy="13" r="2"/><circle cx="34" cy="16" r="3"/></g><circle cx="34" cy="16" r="7" stroke="#fff6cf" stroke-width="2"/>',
+    push: '<path d="M8 16h18" stroke="#fff6cf" stroke-width="4"/><path d="M38 16 25 8v16z" fill="#fff6cf"/>',
+    exit: '<path d="M10 6v20M34 6v20" stroke="#7a5a38" stroke-width="4"/><path d="M29 16H16m5-5-5 5 5 5" stroke="#fff6cf" stroke-width="2.5"/>',
+  };
+  // The text fades out at the bottom while there is more to scroll to.
+  const fade = () => { const t = el('card-text'); t.classList.toggle('more', t.scrollHeight - t.scrollTop - t.clientHeight > 4); };
+  el('card-text').addEventListener('scroll', fade);
+  addEventListener('resize', fade);
+  let carded = null, openedAt = 0;            // the lesson whose card has been shown
+  function openCard(step, won) {
+    const L = T.LESSONS[step];                // no lesson: the key to every line
+    if (L) carded = step;
+    el('card-won').hidden = !won;
+    el('card-title').textContent = !L ? 'What the lines mean' : step < T.LESSONS.length - 1 ? `${step + 1}. ${L.title}` : L.title;
+    el('card-why').textContent = L ? L.why : '';
+    el('card-why').hidden = !L;
+    const marks = L ? (guides ? L.marks : []) : Object.keys(T.MARKS);
+    el('card-lines').hidden = !L || !marks.length;
+    el('card-marks').innerHTML = marks.map((k) => `<li>${svg(ICONS[k])}<span>${T.MARKS[k]}</span></li>`).join('');
+    el('card-go').textContent = L ? 'Start' : 'Back to the pen';
+    letGo(); held.clear(); whipKey = saying = false;
+    openedAt = performance.now();
+    el('card').hidden = false; el('card-text').scrollTop = 0; fade();
+    el('card-go').focus({ preventScroll: true });
+  }
+  function closeCard() { el('card').hidden = true; carded = world.lesson.step; }
+  // A key or thumb already on its way down must not wipe the card before it is seen.
+  function dismiss() { if (performance.now() - openedAt > 400) closeCard(); }
+  el('card-go').addEventListener('click', dismiss);
 
   // ---------- helpers ----------
   function seeded(seed) {
@@ -198,17 +253,19 @@
 
   // ---------- fence: steel hurdles pinned together ----------
   const PANELS = 28;
+  let swing = 0;            // how far the gate is open
   function drawFence(front) {
     const R = PEN + 0.1;
     const from = front ? 0 : PANELS / 2, to = from + PANELS / 2;
     const at = (i) => [Math.cos((i / PANELS) * TAU) * R, Math.sin((i / PANELS) * TAU) * R];
     ctx.lineCap = 'round';
+    const start = front ? from : from + 1;           // the gate hangs between posts 14 and 15
     for (const z of [0.3, 0.6, 0.9, 1.2]) {
       const trace = (dy) => {
         ctx.beginPath();
-        for (let i = from; i <= to; i++) {
+        for (let i = start; i <= to; i++) {
           const [x, y] = at(i);
-          if (i === from) ctx.moveTo(x, y - z * LIFT + dy); else ctx.lineTo(x, y - z * LIFT + dy);
+          if (i === start) ctx.moveTo(x, y - z * LIFT + dy); else ctx.lineTo(x, y - z * LIFT + dy);
         }
         ctx.stroke();
       };
@@ -221,6 +278,19 @@
         ctx.strokeStyle = style; ctx.lineWidth = width;
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 1.32 * LIFT); ctx.stroke();
       }
+    }
+    if (front) return;
+    // Wooden gate, hinged at the far post. It stands open once he is on the leash.
+    const [hx, hy] = at(PANELS / 2 + 1), [lx, ly] = at(PANELS / 2);
+    swing += ((world.mind.mode === 'leash' ? 1 : 0) - swing) * 0.08;
+    const turn = Math.atan2(ly - hy, lx - hx) + swing * 1.3, len = Math.hypot(lx - hx, ly - hy);
+    const gx = hx + Math.cos(turn) * len, gy = hy + Math.sin(turn) * len;
+    for (const [style, width, dy] of [['#4f3a24', 0.13, 0.03], ['#a37a4c', 0.08, 0]]) {
+      ctx.strokeStyle = style; ctx.lineWidth = width;
+      ctx.beginPath();
+      for (const z of [0.3, 0.75, 1.2]) { ctx.moveTo(hx, hy - z * LIFT + dy); ctx.lineTo(gx, gy - z * LIFT + dy); }
+      ctx.moveTo(hx, hy); ctx.lineTo(hx, hy - 1.45 * LIFT); ctx.moveTo(gx, gy); ctx.lineTo(gx, gy - 1.3 * LIFT);
+      ctx.stroke();
     }
   }
 
@@ -329,7 +399,7 @@
     });
     pose(d, z, () => {
       // tail
-      const wag = Math.sin(world.time * (d.speed > 0.5 ? 9 : 3)) * (0.1 + run * 0.06);
+      const wag = Math.sin(world.time * (world.mind.happy ? 16 : d.speed > 0.5 ? 9 : 3)) * (0.1 + run * 0.06 + (world.mind.happy ? 0.12 : 0));
       ctx.lineCap = 'round';
       ctx.strokeStyle = BLACK; ctx.lineWidth = 0.15;
       ctx.beginPath(); ctx.moveTo(-0.5, 0); ctx.quadraticCurveTo(-0.75, 0, -0.93, wag); ctx.stroke();
@@ -373,7 +443,7 @@
     });
     // Lunge whip: upright when neutral, held out over the side being blocked.
     const down = world.mind.mode === 'down', off = world.zone.offset;
-    const block = down && T.word(world) && world.zone.part !== 'behind' ? Math.sign(off) : 0;
+    const block = down && ['Come by', 'Away'].includes(T.word(world)) ? Math.sign(off) : 0;
     const tangent = world.zone.handlerAt + (block * Math.PI) / 2;
     const since = world.time - world.whip.crackAt, out = world.whip.out || since < 0.35;
     whip += ((block || out ? 1 : 0) - whip) * (out ? 0.4 : 0.15);
@@ -451,6 +521,12 @@
     eye.x += (z.c.x - eye.x) * k; eye.y += (z.c.y - eye.y) * k;
     if (!guides) return;
 
+    const circle = (x, y) => {
+      ctx.save(); ctx.globalAlpha = 0.9; ctx.strokeStyle = '#fff6cf'; ctx.lineWidth = 0.07 * bold;
+      ctx.beginPath(); ctx.arc(x, y, 0.75 + 0.08 * Math.sin(world.time * 4), 0, TAU); ctx.stroke(); ctx.restore();
+    };
+    if (m.mode === 'leash') { circle(T.EXIT.x, T.EXIT.y); return; }      // work is over: just the way out
+
     // The two zones. The inner one warms up when the dog is in it.
     const inside = z.dogOut < T.PRESSURE;
     ctx.save();
@@ -462,8 +538,8 @@
     ctx.restore();
     const away = z.dogAt + Math.PI, top = Math.sin(away) < 0 ? -1 : 1;
     const ty = eye.y + top * (T.PRESSURE - 0.55), cy = eye.y + top * (T.PRESSURE + 0.65);
-    label('pressure zone', eye.x, ty, '#ffffff', 0.6, 13);
-    if (Math.abs(cy) < PEN - 1) label('comfort zone', eye.x, cy, '#ffffff', 0.6, 13);
+    if (Math.hypot(eye.x, ty) < PEN - 1) label('pressure zone', eye.x, ty, '#ffffff', 0.6, 13);
+    if (Math.hypot(eye.x, cy) < PEN - 1) label('comfort zone', eye.x, cy, '#ffffff', 0.6, 13);
 
     if (T.LESSONS[world.lesson.step].title === 'Figure of eight') {
       T.GATES.forEach((g, i) => {
@@ -478,6 +554,19 @@
       });
     }
 
+    const said = T.word(world), L = T.LESSONS[world.lesson.step];
+    if (m.mode === 'down' && (L.restless || (world.lesson.brought && !L.leash))) circle(eye.x + Math.cos(z.dogAt) * 2.9, eye.y + Math.sin(z.dogAt) * 2.9);
+    if (world.lesson.push) {
+      // From the sheep out towards him: step here, facing him, and he gives way.
+      const c = Math.cos(z.dogAt), s = Math.sin(z.dogAt);
+      ctx.save();
+      ctx.translate(eye.x + c * 1.8, eye.y + s * 1.8); ctx.rotate(z.dogAt); ctx.scale(bold * 0.8, bold * 0.8);
+      ctx.globalAlpha = 0.95; ctx.strokeStyle = ctx.fillStyle = '#fff6cf'; ctx.lineWidth = 0.2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(1, 0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(1.6, 0); ctx.lineTo(0.95, 0.38); ctx.lineTo(0.95, -0.38); ctx.fill();
+      ctx.restore();
+    }
+
     const color = TINT[z.part], ring = clamp(z.out, 2, 4.2);
     if (m.mode === 'flank') {
       // Where to stand, as an arc round the sheep: shoulder, with head before and back behind.
@@ -487,12 +576,15 @@
       arc(ring, at(T.SHOULDER[1] + 0.09), at(T.SHOULDER[1] + 0.75), TINT.head, 0.09, on('head'));
       arc(ring, at(rear - 0.09), at(rear - 0.75), TINT.back, 0.09, on('back'));
       arrow(z.dogOut, z.dogAt + m.dir * 0.12, m.dir, 0.6, '#ffffff', 0.5);
-    } else if (m.mode === 'down' && z.part !== 'behind') {
+    } else if (m.mode === 'down' && z.part !== 'behind' && !L.restless && !(L.leash && world.lesson.brought)) {
       // Stand on one side and he leaves by the other.
-      const side = T.word(world) ? Math.sign(z.offset) : 0;
+      const side = said ? Math.sign(z.offset) : 0;
       for (const q of [-1, 1]) {
         arc(ring, z.dogAt + q * 9 * T.DEG, z.dogAt + q * 55 * T.DEG, TINT.shoulder, 0.12, side === q ? 0.95 : 0.4);
-        if (side === q) arrow(z.dogOut, z.dogAt - q * 0.12, -q, 0.6, '#ffffff', 0.8);
+        if (side !== q) continue;
+        arrow(z.dogOut, z.dogAt - q * 0.12, -q, 0.6, '#ffffff', 0.8);
+        const a = z.dogAt - q * 0.45, r = z.dogOut - 0.5 - 0.6 * bold;
+        label(said.toLowerCase(), eye.x + Math.cos(a) * r, eye.y + Math.sin(a) * r, '#ffffff', 0.9, 14);
       }
     }
 
@@ -504,6 +596,10 @@
       ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(eye.x, eye.y);
       ctx.lineTo(eye.x + Math.cos(a) * r, eye.y + Math.sin(a) * r); ctx.stroke();
       ctx.restore();
+      // Clock numbers beside the line, clear of the figures on it.
+      const nx = Math.cos(a + Math.PI / 2) * 0.75 * bold, ny = Math.sin(a + Math.PI / 2) * 0.75 * bold;
+      label('12', eye.x + Math.cos(a) * r + nx, eye.y + Math.sin(a) * r + ny, '#fff6cf', 0.9, 14);
+      label('6', h.x + nx, h.y + ny, '#fff6cf', 0.9, 14);
     } else if (z.part !== 'none') {
       // Your pressure, and the part of the dog it lands on.
       const along = m.mode === 'down' ? 0.5 : { head: 0.6, shoulder: 0.2, back: -0.45 }[z.part];
@@ -516,9 +612,14 @@
     }
   }
 
-  // Over the animals: the pressure point on the dog, and what was said.
+  // Over the animals: the leash, the pressure point on the dog, and what was said.
   function drawWords() {
     const z = world.zone, m = world.mind, d = world.dog, h = world.handler, said = world.said;
+    if (m.mode === 'leash') {
+      const nx = d.x + Math.cos(d.heading) * 0.4, ny = d.y + Math.sin(d.heading) * 0.4 - 0.18, hx = h.x, hy = h.y - 0.4;
+      ctx.strokeStyle = '#b5442e'; ctx.lineWidth = 0.05 * bold; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo((hx + nx) / 2, (hy + ny) / 2 + 0.35, nx, ny); ctx.stroke();
+    }
     if (guides && m.mode === 'flank' && z.part !== 'none' && z.part !== 'behind') {
       const along = { head: 0.6, shoulder: 0.2, back: -0.45 }[z.part];
       const px = d.x + Math.cos(d.heading) * along, py = d.y + Math.sin(d.heading) * along - 0.2;
@@ -551,7 +652,7 @@
       document.querySelectorAll('.again').forEach((n) => { n.textContent = last ? 'new session' : 'repeat lesson'; });
     }
     put('say', T.word(world) ? `“${T.word(world)}”` : '(block a side first)');
-    put('hint', world.advice.text || L.hint(world));
+    put('hint', world.advice.text || T.hint(world));
     el('bar').className = L.laps || L.progress ? '' : 'off';
     el('bar').firstElementChild.style.width = `${Math.round(clamp(l.progress) * 100)}%`;
   }
@@ -655,7 +756,13 @@
   function frame(now) {
     const dt = clamp((now - last) / 1000, 0, 0.1);
     last = now; bank += dt;
-    if (!menu.hidden) { bank = 0; saying = false; }
+    // A finished lesson gets a moment to sink in, then the card for the next one.
+    const l = world.lesson;
+    if (l.step !== carded && menu.hidden && !(world.time - l.wonAt < 0.8)) {
+      if (l.step === T.LESSONS.length - 1) eye = null;       // a fresh pen
+      openCard(l.step, carded !== null);
+    }
+    if (!menu.hidden || !el('card').hidden) { bank = 0; saying = false; }
     const input = readInput();
     while (bank >= DT) { T.step(world, input, saying, DT); saying = false; bank -= DT; }
     kickDust(world.dog, dt);

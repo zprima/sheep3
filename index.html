@@ -79,11 +79,33 @@
   #menu button { min-height: 44px; padding: 4px 12px; border-radius: 8px; background: #26301c; }
   #menu [data-do=resume] { grid-column: 1 / -1; background: #f3e3a8; color: #26301c; }
   #menu [data-step] { text-align: left; font-size: 15px; background: #26301cdd; }
+  #menu [data-do=key] { grid-column: 1 / -1; }
   @media (orientation: landscape) {
     #menu > div { grid-template-columns: 1fr 1fr 1fr; width: min(640px, calc(100vw - 24px)); }
-    #menu [data-do=resume] { grid-column: auto; }
+    #menu [data-do=resume], #menu [data-do=key] { grid-column: auto; }
   }
   #menu [data-step][aria-current] { box-shadow: inset 0 0 0 2px #f3e3a8; }
+  #card { position: fixed; inset: 0; display: grid; place-items: center; background: #26301c66; touch-action: none; }
+  #card > div {
+    display: flex; flex-direction: column; box-sizing: border-box; width: min(480px, calc(100vw - 24px)); max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px);
+    padding: 18px 20px 16px; border-radius: 8px; color: #fbf8ec; background: #26301c;
+    font: 500 16px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  }
+  #card-text { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; outline: none; }
+  #card-text.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 64px), #0000); mask-image: linear-gradient(#000 calc(100% - 64px), #0000); }
+  #card p { margin: 0; }
+  #card h2 { margin: 0 0 4px; font-size: 22px; font-weight: 700; line-height: 1.25; }
+  #card h3 { margin: 14px 0 0; font-size: 14px; font-weight: 600; color: #d5d9c4; }
+  #card #card-won { color: #f3e3a8; font-weight: 600; }
+  #card ul { list-style: none; margin: 0; padding: 0; font-size: 15px; line-height: 1.35; }
+  #card li { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; margin-top: 8px; }
+  #card svg { width: 44px; height: 32px; border-radius: 4px; background: #7f9a5b; }
+  #card-go { flex: none; min-height: 48px; margin-top: 16px; border-radius: 8px; background: #f3e3a8; color: #26301c; }
+  @media (orientation: landscape) and (max-height: 480px) {
+    #card > div { width: min(680px, calc(100vw - 24px)); padding: 12px 16px; font-size: 15px; }
+    #card ul { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+    #card h3 { margin-top: 8px; } #card-go { margin-top: 10px; min-height: 44px; }
+  }
   #menu button::first-letter { text-transform: uppercase; }
 </style>
 </head>
@@ -94,7 +116,7 @@
   <button id="more" type="button" aria-label="Pause and choose a lesson">⋯</button>
   <p id="hint" aria-live="polite"></p>
   <div id="bar"><i></i></div>
-  <p id="keys"><span><b>Arrows</b> walk</span><span><b>Space</b> <b id="say"></b></span><span><b>W</b> whip</span><span><b>G</b> guide lines</span><span><b>R</b> <span class="again">repeat lesson</span></span><span><b>N</b> next</span><span><b>B</b> back</span><span><b>1–8</b> pick lesson</span></p>
+  <p id="keys"><span><b>Arrows</b> walk</span><span><b>Space</b> <b id="say"></b></span><span><b>W</b> whip</span><span><b>G</b> guide lines</span><span><b>R</b> <span class="again">repeat lesson</span></span><span><b>N</b> next</span><span><b>B</b> back</span><span><b>1–9</b> pick lesson</span></p>
 </section>
 <div id="touch">
   <div id="stick" aria-hidden="true"><i></i></div>
@@ -105,10 +127,21 @@
   <button type="button" data-do="resume">Keep going</button>
   <button type="button" data-do="again" class="again">repeat lesson</button>
   <button type="button" data-do="guides">Hide guide lines</button>
+  <button type="button" data-do="key">What the lines mean</button>
+</div></div>
+<div id="card" role="dialog" aria-modal="true" aria-labelledby="card-title" aria-describedby="card-why" hidden><div>
+  <div id="card-text" tabindex="-1">
+    <p id="card-won">Well done!</p>
+    <h2 id="card-title"></h2>
+    <p id="card-why"></p>
+    <h3 id="card-lines">On the ground</h3>
+    <ul id="card-marks"></ul>
+  </div>
+  <button id="card-go" type="button">Start</button>
 </div></div>
 <!-- Raise v with each release, so phones do not mix new and cached files. -->
-<script src="sim.js?v=4"></script>
-<script src="training.js?v=4"></script>
-<script src="game.js?v=4"></script>
+<script src="sim.js?v=5"></script>
+<script src="training.js?v=5"></script>
+<script src="game.js?v=5"></script>
 </body>
 </html>
