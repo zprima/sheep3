@@ -204,7 +204,7 @@
     head: '<path d="M8 22Q22 8 36 22" stroke="#a9d8ff" stroke-width="4"/>',
     back: '<path d="M8 22Q22 8 36 22" stroke="#ffb766" stroke-width="4"/>',
     balance: `<path d="M22 3v26" stroke="#fff6cf" stroke-width="2.5" ${dash}/><circle cx="22" cy="16" r="4" fill="#f5f0e2"/>`,
-    dots: '<g fill="#fff6cf"><circle cx="8" cy="20" r="2"/><circle cx="16" cy="13" r="2"/><circle cx="34" cy="16" r="3"/></g><circle cx="34" cy="16" r="7" stroke="#fff6cf" stroke-width="2"/>',
+    eight: `<path d="M22 16C10 4 4 8 4 16s6 12 18 0 18-8 18 0-6 12-18 0" stroke="#fff6cf" stroke-width="2.5" ${dash}/>`,
     push: '<path d="M8 16h18" stroke="#fff6cf" stroke-width="4"/><path d="M38 16 25 8v16z" fill="#fff6cf"/>',
     path: `<path d="M22 29C2 24 4 6 19 5" stroke="#fff" stroke-width="2.5" ${dash}/><path d="M26 5 18 1v8z" fill="#fff"/><circle cx="24" cy="14" r="3" fill="#f5f0e2"/>`,
     home: '<circle cx="22" cy="16" r="8" stroke="#fff6cf" stroke-width="2.5"/><path d="M22 11v5l-1 4" stroke="#fff6cf" stroke-width="2"/>',
@@ -650,28 +650,57 @@
     if (!far && fence(world, eye.x, ty).gap > 1) label('pressure zone', eye.x, ty, '#ffffff', 0.6, 13);
     if (!far && fence(world, eye.x, cy).gap > 1) label('comfort zone', eye.x, cy, '#ffffff', 0.6, 13);
 
-    if (T.LESSONS[world.lesson.step].title === 'Figure of eight') {
-      T.GATES.forEach((g, i) => {
-        const next = i === world.lesson.gate, past = i < world.lesson.gate;
-        ctx.globalAlpha = past ? 0.25 : next ? 0.95 : 0.55;
-        blob(ctx, g.x, g.y, next ? 0.22 : 0.12, next ? 0.22 : 0.12, 0, '#fff6cf');
-        if (next) {
-          ctx.strokeStyle = '#fff6cf'; ctx.lineWidth = 0.06 * bold;
-          ctx.beginPath(); ctx.arc(g.x, g.y, 0.5 + 0.08 * Math.sin(world.time * 4), 0, TAU); ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-      });
+    if (T.LESSONS[world.lesson.step].eight) {
+      // The path, fainter where he has been, with arrowheads along it and a ring to walk to.
+      const gate = world.lesson.gate;
+      ctx.save();
+      ctx.strokeStyle = ctx.fillStyle = '#fff6cf'; ctx.lineWidth = 0.07 * bold;
+      for (const [from, to, alpha] of [[0, gate, 0.2], [gate, T.GATES, 0.6]]) {
+        ctx.globalAlpha = alpha; ctx.setLineDash([0.35, 0.3]); ctx.beginPath();
+        for (let g = from; g <= to; g += 0.25) { const p = T.eight(world, g); ctx.lineTo(p.x, p.y); }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      for (let g = 1.5; g < T.GATES; g += 2) {
+        const p = T.eight(world, g), q = T.eight(world, g + 0.05);
+        ctx.save();
+        ctx.globalAlpha = g < gate ? 0.2 : 0.7;
+        ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(q.y - p.y, q.x - p.x)); ctx.scale(bold, bold);
+        ctx.beginPath(); ctx.moveTo(0.35, 0); ctx.lineTo(-0.15, 0.22); ctx.lineTo(-0.15, -0.22); ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+      if (!world.lesson.push && gate < T.GATES) { const p = T.eight(world, gate + 1); circle(p.x, p.y); }
     }
 
     const said = T.word(world), L = T.LESSONS[world.lesson.step], run = m.run;
     if (L.outrun || m.run) drawOutrun(L);
     const lesson = L.voice && !L.free;
     if (m.mode === 'down' && (L.restless || lesson || (world.lesson.brought && !L.leash))) circle(eye.x + Math.cos(z.dogAt) * 2.9, eye.y + Math.sin(z.dogAt) * 2.9);
+    if (world.lesson.push || m.open) {                    // the way he should open out, to twelve o'clock
+      const turn = Math.atan2(-Math.sin(z.offset), -Math.cos(z.offset)), side = Math.sign(turn);
+      const spot = (a) => {                                 // the fence keeps him in
+        const r = Math.max(z.dogOut, 7), x = eye.x + Math.cos(a) * r, y = eye.y + Math.sin(a) * r;
+        const f = fence(world, x, y), over = Math.max(0, 1 - f.gap);
+        return [x - f.ux * over, y - f.uy * over];
+      };
+      if (Math.abs(turn) > 0.4) {
+        ctx.save();
+        ctx.globalAlpha = 0.8; ctx.strokeStyle = ctx.fillStyle = '#ffffff'; ctx.lineWidth = 0.08 * bold; ctx.setLineDash([0.3, 0.22]);
+        ctx.beginPath();
+        for (let q = 0.15; q <= Math.abs(turn); q += 0.05) ctx.lineTo(...spot(z.dogAt + side * q));
+        ctx.stroke();
+        const [x, y] = spot(z.dogAt + turn), [bx, by] = spot(z.dogAt + turn - side * 0.05);
+        ctx.translate(x, y); ctx.rotate(Math.atan2(y - by, x - bx)); ctx.scale(bold, bold);
+        ctx.beginPath(); ctx.moveTo(0.42, 0); ctx.lineTo(-0.1, 0.22); ctx.lineTo(-0.1, -0.22); ctx.fill();
+        ctx.restore();
+      }
+    }
     if (world.lesson.push) {
-      // From the sheep out towards him: step here, facing him, and he gives way.
-      const c = Math.cos(z.dogAt), s = Math.sin(z.dogAt);
+      // Step this way, facing him, and he gives way.
+      const to = Math.atan2(d.y - h.y, d.x - h.x);
       ctx.save();
-      ctx.translate(eye.x + c * 1.8, eye.y + s * 1.8); ctx.rotate(z.dogAt); ctx.scale(bold * 0.8, bold * 0.8);
+      ctx.translate(h.x + Math.cos(to) * 0.9, h.y + Math.sin(to) * 0.9); ctx.rotate(to); ctx.scale(bold, bold);
       ctx.globalAlpha = 0.95; ctx.strokeStyle = ctx.fillStyle = '#fff6cf'; ctx.lineWidth = 0.2; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(1, 0); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(1.6, 0); ctx.lineTo(0.95, 0.38); ctx.lineTo(0.95, -0.38); ctx.fill();
@@ -706,7 +735,7 @@
 
     if (L.outrun && m.mode === 'down' && z.part !== 'behind') {
       return;
-    } else if (z.part === 'behind' && !run) {
+    } else if (z.part === 'behind' && !run && !world.lesson.push && !m.open) {
       // The balance line: handler at six o'clock, sheep in the middle, dog at twelve.
       const a = z.handlerAt + Math.PI, r = Math.min(z.dogOut, 14);
       ctx.save();
@@ -720,9 +749,9 @@
       if (!L.outrun) label('6', h.x + nx, h.y + ny, '#fff6cf', 0.9, 14);
     } else if (z.part !== 'none') {
       // Your pressure, and the part of the dog it lands on.
-      const along = m.mode === 'down' ? 0.5 : { head: 0.6, shoulder: 0.2, back: -0.45 }[z.part];
+      const along = m.mode === 'down' ? 0.5 : { head: 0.6, shoulder: 0.2, back: -0.45 }[z.part] ?? 0.2;
       const px = d.x + Math.cos(d.heading) * along, py = d.y + Math.sin(d.heading) * along;
-      const tint = m.mode === 'down' || onHisOwn() ? '#ffffff' : color;
+      const tint = m.mode === 'down' || L.eight || onHisOwn() ? '#ffffff' : color;
       ctx.save();
       ctx.strokeStyle = tint; ctx.lineWidth = 0.07 * bold; ctx.globalAlpha = 0.65; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(px, py); ctx.stroke();

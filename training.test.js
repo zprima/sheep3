@@ -137,9 +137,9 @@ function player(w) {
     if (!l.brought) reward(4); else if (m.mode === 'down') at(z.dogAt, 2.6); else lie();
   } else if (L === 'Figure of eight') {
     if (m.mode === 'down') behind();
-    else if (l.push) at(z.dogAt, 2.6);
+    else if (l.push) { tx = w.dog.x; ty = w.dog.y; }
     else if (m.mode === 'flank') at(z.dogAt + Math.PI, 3);
-    else if (z.out < 4) { tx = T.GATES[l.gate].x; ty = T.GATES[l.gate].y; }
+    else if (z.out < 4) ({ x: tx, y: ty } = T.eight(w, l.gate + 1));
   } else if (L === 'End on a good note') {
     if (m.mode === 'leash') { tx = T.EXIT.x; ty = T.EXIT.y; }
     else if (!l.brought) reward(3);
@@ -326,6 +326,31 @@ function player(w) {
     check(`${name} player finishes the session`, `${ok} of 40, about ${mean(r.map((x) => x.t)).toFixed(0)} s`, ok === 40, '40 of 40');
     check('  hints gone before they can be read', r.reduce((n, x) => n + x.short, 0), r.every((x) => !x.short), '0');
   }
+}
+// Figure of eight: he cuts the corner until you step at him, and is opposite you through the middle
+{
+  const step = T.LESSONS.findIndex((L) => L.eight);
+  const play = (press) => {
+    const w = T.create(step), middle = [], tight = [];
+    let pushed = 0, asked = 0, t = 0;
+    for (; t < 90 && w.lesson.step === step; t += DT) {
+      const l = w.lesson, was = l.push, p = player(w), leave = l.push && !press;
+      if (leave) { const g = T.eight(w, l.gate + 1); p.i = { ...p.i, x: g.x - w.handler.x, y: g.y - w.handler.y }; if (Math.hypot(p.i.x, p.i.y) < 0.3) p.i = STAY; }
+      T.step(w, p.i, p.say, DT);
+      if (!was && l.push) asked++;
+      if (was && !l.push) pushed++;
+      if ([0, 1].includes(w.lesson.gate % 8) && w.lesson.gate > 7) middle.push(Math.abs(Math.abs(w.zone.offset) - Math.PI) / T.DEG);
+      if (l.push) tight.push(Math.abs(Math.abs(w.zone.offset) - Math.PI) / T.DEG);
+    }
+    return { done: w.lesson.step > step, t, middle: mean(middle.length ? middle : [180]), tight: mean(tight.length ? tight : [0]), pushed, asked };
+  };
+  const good = many(() => play(true)), idle = many(() => play(false));
+  const off = mean(good.map((g) => g.middle)), cut = mean(good.map((g) => g.tight)), time = mean(good.map((g) => g.t));
+  check('figure of eight: through the middle he is opposite you, within', off.toFixed(0) + ' deg', off < 15, 'under 15');
+  check('  in the loops he cuts the corner, off by', cut.toFixed(0) + ' deg', cut > 60, 'over 60');
+  check('  stepping at him opens him out, both times', good.filter((g) => g.pushed === 2 && g.done).length, good.every((g) => g.pushed === 2 && g.done), '40 of 40');
+  check('  without that he stays on the inside', idle.filter((g) => !g.done && g.asked === 1).length, idle.every((g) => !g.done && g.asked === 1), '40 of 40');
+  check('  once round at a backwards walk takes', time.toFixed(0) + ' s', time > 20 && time < 45, '20 to 45 s');
 }
 // No dead ends: every lesson, from any mess, can be finished by following the hints
 {

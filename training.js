@@ -40,6 +40,7 @@
       sent: -9, thanked: false, happy: 0,
       asked: 0, wrong: false, helped: false, checked: false, counted: false,   // sent by voice: which word, and how he took it
       told: -9, times: 0, slowed: 0,  // “lie down” unheeded: when last, how often in a row, and how long it slows him
+      press: 0, open: 0,              // in the figure of eight: you stepping at him, and him giving way
       run: null,                      // an outrun under way: { from, turned, r0, cut, bad }
     };
     w.lesson = {
@@ -48,6 +49,7 @@
       alone: { 1: 0, [-1]: 0 }, right: 0, flip: Math.random() < 0.5 ? 1 : -1, puzzled: 0,
       rep, sent: false, went: 0, gathered: false, lapped: false,
       brought: false, push: false,    // sheep delivered; time to step in on the dog
+      eight: null,                    // which way round the figure of eight lies
       heat: 0, reset: false, resets: 0, calm: 0,
       eased: 0, ways: { 1: 0, [-1]: 0 }, wrongSide: -9,   // pushed out wide again; once round each way; sent from behind
     };
@@ -225,13 +227,18 @@
     m.slowed = Math.max(0, m.slowed - dt);
 
     if (m.mode === 'bring') {
-      if (Math.abs(z.offset) < 65 * DEG && z.out > 0.6) {   // handler stepped between: open up
+      const L = LESSONS[w.lesson.step];
+      if (!L.eight && Math.abs(z.offset) < 65 * DEG && z.out > 0.6) {   // handler stepped between: open up
         m.mode = 'flank'; m.dir = z.offset > 0 ? -1 : 1;
         m.radius = Math.max(z.dogOut, PRESSURE + 1); m.grace = 1.2; m.head = m.behind = 0;
       } else {
         // Keep the sheep between itself and the handler, and walk them over.
         const error = wrap(z.handlerAt + Math.PI - z.dogAt);
         // Sheep at the handler's feet: job done, so he stands and holds them there.
+        if (L.eight) {
+          const turned = corner(w, error, dt);
+          if (turned) return turned;
+        }
         if (z.out < 2.2 && (z.out < 1.2 || Math.abs(error) < 0.6)) return { x: 0, y: 0 };
         const turn = clamp(error, -0.45, 0.45);
         const r = Math.abs(error) > 0.6 ? Math.max(z.dogOut - 1.5, 6) : 4.4;
@@ -284,6 +291,31 @@
       if (free || Math.hypot(x - d.x, y - d.y) > 2) break;
     }
     return headFor(w, x, y, speed);
+  }
+
+  const astray = (w) => Math.abs(w.zone.offset) < 75 * DEG && !w.lesson.push;       // you are on his side of the sheep
+  // Round the end of a loop in the figure of eight he cuts the corner, and stays on the inside.
+  // Step towards him and he opens out, wide round the sheep to twelve o'clock.
+  function corner(w, error, dt) {
+    const m = w.mind, l = w.lesson, z = w.zone, d = w.dog, h = w.handler;
+    m.open = Math.abs(error) < 0.35 ? 0 : Math.max(0, m.open - dt);
+    if (l.push) {
+      const far = Math.hypot(d.x - h.x, d.y - h.y) || 1, towards = (h.vx * (d.x - h.x) + h.vy * (d.y - h.y)) / far;
+      m.press = towards > 0.8 ? m.press + dt : Math.max(0, m.press - dt);
+      if (m.press > 0.35) { l.push = false; m.press = 0; m.open = 4; }
+    }
+    if (m.open || astray(w)) {                              // wide round to the far side of the sheep, along the fence if need be
+      const r = clamp(z.dogOut, 7, 9), far = Math.abs(error);
+      let p;
+      for (let turn = 0.5; ; turn += 0.15) {
+        const a = z.dogAt + Math.sign(error) * Math.min(turn, far);
+        p = inside(w, z.c.x + Math.cos(a) * r, z.c.y + Math.sin(a) * r);
+        if (turn >= far || Math.hypot(p.x - d.x, p.y - d.y) > 2) break;
+      }
+      return headFor(w, p.x, p.y, 6.5);
+    }
+    if (!l.push && l.gate % 8 < 4) return null;
+    return headFor(w, z.c.x + Math.cos(z.dogAt) * 5.2, z.c.y + Math.sin(z.dogAt) * 5.2, 2);
   }
 
   // The outrun. He starts out wide, swings round the sheep and comes in behind them.
@@ -347,7 +379,8 @@
 
   function moveHandler(w, input, dt) {
     const h = w.handler, len = Math.hypot(input.x, input.y), k = Math.min(1, 9 * dt);
-    const pace = (LESSONS[w.lesson.step].field ? 1.25 : 1) * WALK / Math.max(1, len);                   // a stick pushed halfway walks slower
+    const L = LESSONS[w.lesson.step], brisk = L.field ? 1.25 : L.eight && w.mind.mode === 'bring' ? 0.6 : 1;   // walking backwards is slow
+    const pace = brisk * WALK / Math.max(1, len);           // a stick pushed halfway walks slower
     h.vx += (input.x * pace - h.vx) * k;
     h.vy += (input.y * pace - h.vy) * k;
     h.x += h.vx * dt; h.y += h.vy * dt;
@@ -357,10 +390,13 @@
   }
 
   // ---------- lessons ----------
-  const GATES = Array.from({ length: 12 }, (_, i) => {
-    const t = Math.PI / 2 + ((i + 1) / 12) * Math.PI * 2;
-    return { x: 6.5 * Math.cos(t), y: 6.5 * Math.sin(t) * Math.cos(t) };
-  });
+  // The figure of eight fills most of the pen. It starts in the middle, away from the dog.
+  const GATES = 16;
+  function eight(w, gate) {
+    const l = w.lesson, z = w.zone, a = (gate / GATES) * Math.PI * 2;
+    if (!l.eight) l.eight = { x: Math.cos(z.dogAt) > 0.1 ? -1 : 1, y: Math.sin(z.dogAt) > 0 ? -1 : 1 };
+    return { x: l.eight.x * 9.5 * Math.sin(a), y: l.eight.y * 8.4 * Math.sin(a) * Math.cos(a) };
+  }
   const lieFirst = (w) => (w.whip.out ? 'Whip down first. Moving it tells him to go.'
     : w.mind.mode === 'bring' || w.zone.part === 'head' ? 'Now tell him to lie down.'
       : w.time - w.mind.told < 2.5 ? 'He is not listening yet. Say it again, and get in front of him.' : 'Get ahead of him, to his head, and lie him down.');
@@ -419,8 +455,8 @@
     head: 'Blue: too far ahead, at his head. He stops or turns back.',
     back: 'Orange: too far behind, at his back end. He comes in tight and goes for the sheep.',
     balance: 'The balance line. You are at 6 o’clock, the sheep are in the middle, and he belongs at 12.',
-    dots: 'Your path. The ringed dot is the next one.',
-    push: 'Step towards him here to push him out, then let go and walk on.',
+    eight: 'Your path, always walked backwards. The ring is where to go next.',
+    push: 'Body pressure: step this way, towards him, and he opens out along the dashed line. Then let go.',
     exit: 'The way out, once he is on the leash.',
     path: 'His outrun: wide round the sheep, from 6 o’clock to 12, without ever crossing in front of you.',
     home: 'The 6 o’clock spot, where he started. Walk back here and he brings the sheep to you.',
@@ -494,16 +530,18 @@
       done: (w) => w.lesson.brought && w.mind.mode === 'down' && w.zone.out > 1 && Math.abs(w.zone.offset) < 60 * DEG,
     },
     {
-      title: 'Figure of eight',
-      why: 'This teaches him balance: wherever you go, he finds the spot across from you. Walk backwards along the dots. At each end, step towards him to push him out, then let go and walk on.',
-      marks: ['dots', 'push', 'balance'],
+      title: 'Figure of eight', eight: true,
+      why: 'This teaches him balance: wherever you go, he finds the spot across from you. Walk backwards along the eight and let him bring the sheep. In each loop he cuts the corner. Step towards him to open him out, then let go and walk back through the middle.',
+      marks: ['eight', 'push', 'balance'],
       hint: (w) => (w.mind.mode === 'down' ? (w.zone.part === 'behind' ? 'Say “Walk up”.' : 'Walk round behind the sheep, so they are between you.')
-        : w.lesson.push ? 'End of the loop. Step round the sheep towards him, to push him out.'
+        : w.lesson.push ? 'He is cutting the corner. Step towards him, to open him out.'
+          : w.mind.open ? 'He gives way. Let go, and walk backwards through the middle.'
+            : w.mind.mode === 'bring' && astray(w) ? 'Walk on along the path. He goes round to the far side of the sheep.'
           : w.mind.mode === 'flank' ? 'Now let go: get back behind the sheep, and he will bring them.'
             : w.zone.out > 4 ? 'Wait for the sheep, let him bring them up to you.'
-              : 'Back along the dots. He swings side to side to keep the sheep coming to you.'),
-      progress: (w) => w.lesson.gate / GATES.length,
-      done: (w) => w.lesson.gate >= GATES.length,
+              : 'Walk backwards along the path. He swings side to side to keep them coming.'),
+      progress: (w) => w.lesson.gate / GATES,
+      done: (w) => w.lesson.gate >= GATES,
     },
     {
       title: 'End on a good note', leash: true,
@@ -714,17 +752,18 @@
     if (m.mode === 'bring') l.moved += Math.hypot(z.c.x - before.c.x, z.c.y - before.c.y);
     if (L.brings && l.moved >= L.brings && m.mode === 'down') l.brought = true;
     if (l.push && m.mode === 'flank') l.push = false;       // he gave way
-    if (L.title === 'Figure of eight' && m.mode === 'bring' && !l.push) {
-      const g = GATES[l.gate];
-      if (g && Math.hypot(w.handler.x - g.x, w.handler.y - g.y) < 1.5 && z.out < 4 && z.part === 'behind') {
+    if (L.eight && m.mode === 'bring' && !l.push) {
+      const g = eight(w, l.gate + 1);
+      if (Math.hypot(w.handler.x - g.x, w.handler.y - g.y) < 1.4 && z.out < 4.5 && Math.abs(z.offset) > 60 * DEG) {
         l.gate++;
-        l.push = l.gate === 3 || l.gate === 9;              // the far end of each loop
+        l.push = l.gate % 8 === 6;                          // round the end of each loop, on the way back in
+        m.press = 0;
       }
     }
     if (L.laps ? l.progress >= 1 : L.done && L.done(w)) {
       if (L.title === 'Lie him down') l.lastDir = m.dir;
       if (L.leash || L.field || L.voice) return goTo(w, l.step + 1);   // he has left the pen: start afresh
-      l.step++; l.progress = 0; l.moved = 0; l.gate = 0; l.cracked = false; l.brought = false; l.push = false;
+      l.step++; l.progress = 0; l.moved = 0; l.gate = 0; l.cracked = false; l.brought = false; l.push = false; l.eight = null;
       l.heat = 0; l.reset = false; l.resets = 0;
       l.wonAt = w.time;
     }
@@ -766,5 +805,5 @@
     }
   }
 
-  globalThis.Training = { create, step, goTo, word, prompt, canAsk, hint, LESSONS, MARKS, GATES, LEAN, EXIT, FIELD, HOME, FAR, width, PRESSURE, WORK, SHOULDER, WHIP_REACH, REACH, DEG };
+  globalThis.Training = { create, step, goTo, word, prompt, canAsk, hint, LESSONS, MARKS, GATES, eight, LEAN, EXIT, FIELD, HOME, FAR, width, PRESSURE, WORK, SHOULDER, WHIP_REACH, REACH, DEG };
 })();
