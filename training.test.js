@@ -50,6 +50,16 @@ function keep(w, degrees, secs, each) {
   check('head, then "lie down": he drops', stops.filter(Boolean).length, stops.every(Boolean), '40 of 40');
   const deaf = many(() => { const w = circling(); keep(w, 0, 3); keep(w, -60, 1); T.step(w, STAY, true, DT); return w.mind.mode !== 'down'; });
   check('"lie down" from behind him: ignored', deaf.filter(Boolean).length, deaf.every(Boolean), '40 of 40');
+  // From behind him, said a number of times: works on a dog in tight, not on one running wide
+  const repeat = (deg, secs, times, whip) => many(() => {
+    const w = circling(); keep(w, 0, 3); keep(w, deg, secs);
+    if (whip) T.step(w, { x: 0, y: 0, whip }, false, DT);
+    for (let i = 0; i < times; i++) { hold(w, deg); T.step(w, STAY, true, DT); if (i < times - 1) keep(w, deg, 0.6); }
+    return w.mind.mode === 'down';
+  }).filter(Boolean).length;
+  const tightDog = [1, 2, 3].map((n) => repeat(-60, 4, n));
+  check('in tight, "lie down" once, twice, three times', tightDog.join(', '), tightDog.join() === '0,0,40', '0, 0, 40');
+  check('the whip is no shortcut to "lie down"', repeat(-60, 4, 1, true), repeat(-60, 4, 1, true) === 0, '0');
 }
 // The whip
 {
@@ -93,13 +103,13 @@ function keep(w, degrees, secs, each) {
 // Whole session, played by following the hints with arrow keys
 function player(w) {
   const z = w.zone, m = w.mind, h = w.handler, l = w.lesson, D = Math.hypot, L = T.LESSONS[l.step].title;
-  const word = T.word(w), head = m.startled > 0 || z.part === 'head';
+  const word = T.word(w), head = z.part === 'head';
   let tx = h.x, ty = h.y, say = false, whip = false;
   const at = (a, r) => {                                  // walk round the sheep, not through them
     const q = z.handlerAt + Math.max(-0.6, Math.min(0.6, wrap(a - z.handlerAt)));
     tx = z.c.x + Math.cos(q) * r; ty = z.c.y + Math.sin(q) * r;
   };
-  const lie = () => { if (m.mode === 'flank') { at(z.dogAt + m.dir * 0.9, 2.6); say = head && word === 'Lie down'; } else say = m.mode === 'bring'; };
+  const lie = () => { if (m.mode === 'flank') { at(z.dogAt + m.dir * 0.9, 2.6); say = word === 'Lie down' && (head || z.dogOut < T.PRESSURE); } else say = m.mode === 'bring'; };
   const send = (dir) => { at(z.dogAt - dir * 0.4, 2.6); say = word === (dir > 0 ? 'Come by' : 'Away'); };
   const follow = () => at(z.dogAt + m.dir * 0.05, 2.4);
   const behind = () => { at(z.dogAt + Math.PI, 3); say = word === 'Walk up'; };
@@ -110,7 +120,7 @@ function player(w) {
     else if (l.cornered) { tx = 0; ty = 0; }
     else if (z.out <= 4) { tx = h.x + (h.x - z.c.x); ty = h.y + (h.y - z.c.y); }
   };
-  if (l.reset && m.mode === 'flank') { lie(); whip = !m.startled; }
+  if (l.reset && m.mode === 'flank') lie();
   else if (l.reset && m.mode === 'down') say = false;
   else if (L === 'Walk to the sheep') { if (m.mode === 'down') { at(z.dogAt, 2.8); say = m.itch > 1; } else lie(); }
   else if (L === 'Send him') { if (m.mode === 'down') send(1); else { follow(); say = word === 'Good boy'; } }
@@ -139,7 +149,8 @@ function player(w) {
   }
   else if (L === 'Same work, more room') {
     if (l.lapped) reward(4);
-    else if (m.mode === 'down') send(1); else { follow(); say = word === 'Good boy' && !m.thanked; }
+    else if (m.mode === 'down') send(l.ways[1] < 1 ? 1 : -1);
+    else if (l.ways[m.dir] >= 1) lie(); else { follow(); say = word === 'Good boy' && !m.thanked; }
   } else if (T.LESSONS[l.step].outrun) {
     const plan = T.LESSONS[l.step].outrun[l.rep], run = m.run, home = () => { tx = T.HOME.x; ty = T.HOME.y; };
     if (m.mode === 'bring') { home(); say = D(z.c.x - T.HOME.x, z.c.y - T.HOME.y) < 5.5; }
@@ -151,7 +162,7 @@ function player(w) {
         say = word === (dir > 0 ? 'Come by' : 'Away');
       }
     } else if (!run && l.gathered) lie();
-    else if (!run || run.bad) { at(z.dogAt + m.dir * 0.5, 3); whip = !m.startled; say = m.startled > 0; }
+    else if (!run || run.bad) { at(z.dogAt + m.dir * 0.5, 3); say = word === 'Lie down'; }
     else if (word === 'Lie down') { say = true; home(); }
     else if (run.turned > 1.7) home();
     else if (plan.stand < 5) { follow(); say = word === 'Good boy' && !m.thanked; whip = run.cut > 0.25; }
@@ -160,7 +171,7 @@ function player(w) {
   else if (T.LESSONS[l.step].voice) {
     const calls = T.LESSONS[l.step].voice.calls, ring = () => at(z.dogAt, 2.9), name = (q) => (q > 0 ? 'Come by' : 'Away');
     if (m.mode === 'bring') say = true;
-    else if (m.mode === 'flank') { follow(); say = m.asked && !m.wrong && !m.thanked ? 'Good boy' : true; whip = z.dogOut < 6 && !m.startled; }
+    else if (m.mode === 'flank') { if (z.dogOut < T.PRESSURE && !m.wrong) lie(); else follow(); say = m.asked && !m.wrong && !m.thanked ? 'Good boy' : true; }
     else if (z.part === 'behind' || z.out < 0.6) ring();
     else if (l.puzzled && !calls) { at(z.dogAt - l.puzzled * 0.6, 2.9); if (z.offset * l.puzzled < -0.43) say = name(l.puzzled); }
     else {
@@ -169,7 +180,7 @@ function player(w) {
       if (Math.abs(z.offset) < 0.22 && next) say = next;
     }
   }
-  whip = m.mode === 'flank' && (whip || z.dogOut < 5) && w.time - w.whip.crackAt > 1.5;
+  whip = m.mode === 'flank' && (whip || (z.dogOut < 5 && z.part === 'shoulder' && !say)) && w.time - w.whip.crackAt > 1.5;
   const dx = tx - h.x, dy = ty - h.y;
   return {
     i: {
@@ -260,6 +271,19 @@ function player(w) {
     return no && w.mind.mode === 'down';
   }));
   check('wrong way: “No”, then “Lie down” stops him', stopped, stopped === 80, '80 of 80');
+}
+// As the book has it: details that are easy to lose
+{
+  const at = (title) => T.LESSONS.findIndex((L) => L.title === title);
+  const up = T.create(0); up.mind.itch = 2.99; hold(up, 0); for (let t = 0; t < 0.5; t += DT) { hold(up, 0); T.step(up, STAY, false, DT); }
+  const first = T.hint(up); keep(up, 0, 3);
+  check('he breaks his stay: shoulder first, then lie him down', `${first} / ${T.hint(up)}`, up.mind.mode === 'flank' && /shoulder/.test(first) && /head/.test(T.hint(up)), 'shoulder, then head');
+  const more = T.create(at('Same work, more room')); hold(more, -25); T.step(more, STAY, false, DT); T.step(more, STAY, true, DT); keep(more, 0, 30);
+  check('more room: one way round is not enough', `${more.lesson.ways[1].toFixed(1)} and ${more.lesson.ways[-1].toFixed(1)}, ${T.hint(more)}`, more.lesson.ways[1] === 1 && !more.lesson.lapped && /other way/.test(T.hint(more)), 'asked for the other way');
+  const steps = T.LESSONS[at('Closer to him')].outrun;
+  check('closer to him: both ways from each distance', steps.map((o) => o.stand + (o.other ? ' other way' : '')).join(', '), steps.length === 4 && steps.every((o, i) => !!o.other === i % 2 > 0 && (i % 2 === 0 || o.stand === steps[i - 1].stand)), 'in pairs');
+  const wrong = T.create(at('Words alone')); wrong.handler.y = -3; T.step(wrong, STAY, false, DT); T.step(wrong, STAY, 'Away', DT);
+  check('sent from behind the sheep: he stays, and it says why', wrong.advice.text, wrong.mind.mode === 'down' && /^Never send him from behind/.test(wrong.advice.text), 'the reason');
 }
 // A player who loses him: stands still until he is in tight, then does as told
 {

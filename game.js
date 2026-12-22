@@ -490,18 +490,20 @@
       blob(ctx, stride * 0.5, -0.13, 0.15, 0.13, 0, '#3d4a63');
       blob(ctx, -stride * 0.5, 0.13, 0.15, 0.13, 0, '#3d4a63');
     });
-    // Lunge whip: upright when neutral, held out over the side being blocked.
-    const down = world.mind.mode === 'down', off = world.zone.offset;
+    // Lunge whip: held out over the side being blocked, then behind him while he runs. Upright
+    // along the body for everything else: walking in, “lie down”, and letting him bring them.
+    const m = world.mind, z = world.zone, down = m.mode === 'down', off = z.offset;
     const block = down && ['Come by', 'Away'].includes(T.word(world)) ? Math.sign(off) : 0;
-    const tangent = world.zone.handlerAt + (block * Math.PI) / 2;
+    const tangent = z.handlerAt + (block * Math.PI) / 2;
     const since = world.time - world.whip.crackAt, out = world.whip.out || since < 0.35;
+    const held = m.mode === 'flank' && ['shoulder', 'back'].includes(z.part) && !m.checked && !(m.run && (m.run.bad || m.run.turned > 95 * T.DEG));
     // Never at the dog: it is a noise, made out to the side, behind him so the way ahead stays open.
-    if (out) whipAt = Math.atan2(world.dog.y - h.y, world.dog.x - h.x) + (world.mind.mode === 'flank' ? -world.mind.dir : hand) * 70 * T.DEG;
+    if (out || held) whipAt = Math.atan2(world.dog.y - h.y, world.dog.x - h.x) + (m.mode === 'flank' ? -m.dir : hand) * 110 * T.DEG;
     else if (block) whipAt = tangent;
     // It is held in the hand on the side it points to, and changes hands while it is down.
     const rel = whipAt - h.heading, side = Math.sin(rel) < -0.2 ? -1 : 1;
     if (whip < 0.12) hand = side;
-    whip += (((block || out) && hand === side ? 1 : 0) - whip) * (out ? 0.4 : 0.2);
+    whip += (((block || out) && hand === side ? 1 : held && hand === side ? 0.85 : 0) - whip) * (out ? 0.4 : 0.2);
     // The hand, seen from the handler: by the hip at rest, reaching out along the whip otherwise.
     const gx = 0.22 + (Math.cos(rel) * 0.42 - 0.22) * whip, gy = hand * 0.44 + (hand * 0.3 + Math.sin(rel) * 0.42 - hand * 0.44) * whip;
     const lift = (0.8 + 0.25 * whip) * LIFT, c = Math.cos(h.heading), s = Math.sin(h.heading);
