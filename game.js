@@ -1091,7 +1091,29 @@
     }
   }
 
+  // The world moves in steps of 1/60 s, and a screen's frames never fall quite in time with them: some
+  // frames get no step and some get two. So everyone is drawn part of the way from the step before to
+  // the last one, and their movement stays even on any screen.
   const DT = 1 / 60;
+  const movers = () => [world.dog, world.handler, ...world.sheep];
+  let was = new Map();                        // where everyone was one step ago
+  const remember = () => { was = new Map(movers().map((b) => [b, { x: b.x, y: b.y, heading: b.heading, gait: b.gait }])); };
+  function between(part, go) {
+    const now = [], zone = world.zone;
+    for (const b of movers()) {
+      const a = was.get(b);
+      if (!a || Math.hypot(b.x - a.x, b.y - a.y) > 0.5) continue;      // put somewhere else, not walked there
+      const { x, y, heading, gait } = b, turn = heading - a.heading;
+      now.push([b, { x, y, heading, gait }]);
+      b.x = a.x + (x - a.x) * part; b.y = a.y + (y - a.y) * part; b.gait = a.gait + (gait - a.gait) * part;
+      b.heading = a.heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * part;
+    }
+    if (now.length) world.zone = T.read(world);
+    go();
+    for (const [b, own] of now) Object.assign(b, own);
+    world.zone = zone;
+  }
+
   let last = performance.now(), bank = 0, faded;
   function frame(now) {
     const dt = clamp((now - last) / 1000, 0, 0.1);
@@ -1104,12 +1126,12 @@
       eye = field() ? null : eye;                           // a fresh start
       openCard(l.step, carded !== null);
     }
-    if (!menu.hidden || !el('card').hidden) { bank = 0; saying = false; }
+    if (!menu.hidden || !el('card').hidden) { bank = 0; saying = false; was.clear(); }
     const input = readInput();
-    while (bank >= DT) { T.step(world, input, saying, DT); saying = false; bank -= DT; }
+    while (bank >= DT) { remember(); T.step(world, input, saying, DT); saying = false; bank -= DT; }
     kickDust(world.dog, dt);
     world.sheep.forEach((s) => kickDust(s, dt));
-    draw(dt);
+    between(bank / DT, () => draw(dt));
     drawPanel();
     requestAnimationFrame(frame);
   }
