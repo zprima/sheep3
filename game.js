@@ -20,9 +20,16 @@
   let askable = 0;
   const jump = (step) => {
     const same = step === world.lesson.step;
-    T.goTo(world, step); eye = null; fit(); el('menu').hidden = true;
+    T.goTo(world, step); eye = null; fit(); el('menu').hidden = true; pause(false);
     if (same) closeCard(); else openCard(world.lesson.step);
   };
+  // In free practice an instructor can stop everything where it is, guide lines and all, and explain.
+  let paused = false;
+  function pause(on) {
+    paused = on && !!T.LESSONS[world.lesson.step].free;
+    document.documentElement.classList.toggle('paused', paused);
+    el('pausing').textContent = paused ? 'Resume' : 'Pause';
+  }
   const again = () => jump(T.LESSONS[world.lesson.step].free ? 0 : world.lesson.step);
   const dust = [];
 
@@ -48,6 +55,7 @@
     if (!e.repeat && key === 'g') { guides = !guides; return closeMenu(); }
     if (!e.repeat && key === 'r') return again();                   // after the last lesson, a new session
     if (!el('menu').hidden) return;                                 // its buttons need the other keys
+    if (key === 'p') { if (!e.repeat) pause(!paused); return; }
     if (two() && WORDS[word]) {
       e.preventDefault(); WORDS[word].classList.add('down');
       if (!e.repeat) saying = WORDS[word].dataset.word || true;
@@ -167,6 +175,8 @@
   button(el('comeby'), askFor('Come by'));
   button(el('away'), askFor('Away'));
   button(el('whip'), () => { whipKey = true; pressedAt.w = performance.now(); }, () => { whipKey = false; });
+
+  button(el('pause'), () => pause(!paused));
 
   // The menu pauses the game, so the dog does not run on while you read.
   const menu = el('menu');
@@ -983,6 +993,7 @@
     if (shown.off !== !say) { shown.off = !say; el('speak').classList.toggle('off', !say); }
     const ask = T.canAsk(world);
     if (shown.ask !== ask) { shown.ask = ask; if (ask) askable = performance.now(); el('controls').classList.toggle('ask', ask); }
+    if (shown.free !== !!L.free) { shown.free = !!L.free; el('pause').hidden = !L.free; document.documentElement.classList.toggle('free', !!L.free); }
     put('again', L.free ? 'New session' : 'Repeat lesson');
     put('hint', world.advice.text || T.hint(world));
     el('bar').className = L.laps || L.progress ? '' : 'off';
@@ -1158,7 +1169,7 @@
 
   let last = performance.now(), bank = 0, faded;
   function frame(now) {
-    const dt = clamp((now - last) / 1000, 0, 0.1);
+    const dt = paused ? 0 : clamp((now - last) / 1000, 0, 0.1);
     last = now; bank += dt;
     fit();
     if (world.reset !== faded) { faded = world.reset; veil = 1; eye = null; }
@@ -1168,7 +1179,8 @@
       eye = field() ? null : eye;                           // a fresh start
       openCard(l.step, carded !== null);
     }
-    if (!menu.hidden || !el('card').hidden) { bank = 0; saying = false; was.clear(); }
+    if (paused) saying = false;
+    else if (!menu.hidden || !el('card').hidden) { bank = 0; saying = false; was.clear(); }
     const input = readInput();
     while (bank >= DT) { remember(); T.step(world, input, saying, DT); saying = false; bank -= DT; }
     kickDust(world.dog, dt);

@@ -56,6 +56,21 @@
   @media (hover: hover) { #controls button:hover, #more:hover { border-color: #fff; background: #3b4a2b; } }
   button:focus-visible { outline: 3px solid #f3e3a8; outline-offset: 2px; }
   #more { position: absolute; top: 2px; right: 2px; width: 46px; height: 46px; background: none; pointer-events: auto; font-size: 24px; }
+  /* Free practice: stop everything where it is, to talk about it. It hangs under the panel, off the pasture's round corner. */
+  #pause {
+    position: absolute; top: calc(100% + 8px); right: 0; display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 16px;
+    border: 2px solid #fbf8ec66; border-radius: 24px; background: #26301cee; pointer-events: auto;
+  }
+  #pause[hidden] { display: none; }
+  .wide #pause { right: auto; left: 0; }
+  .free #hint { min-height: 2.7em; }                       /* so the button stays where it is */
+  #pause svg { width: 15px; height: 15px; fill: currentColor; }
+  #pause .play, .paused #pause .bars { display: none; } .paused #pause .play { display: inline; }
+  .paused #pause { background: #f3e3a8; border-color: #f3e3a8; color: #26301c; }
+  .paused #controls, .paused #words, .paused #walk { opacity: .35; }
+  html:not(.touch) #pause::after { display: block; margin: 0; }
+  html:not(.touch).paused #pause::after { color: #26301c; background: #26301c22; }
+  @media (hover: hover) { html:not(.paused) #pause:hover { border-color: #fff; background: #3b4a2b; } }
   #stick, #speak, #whip, #comeby, #away { position: fixed; border-radius: 50%; }
   #stick {
     left: calc(20px + env(safe-area-inset-left)); bottom: calc(18px + env(safe-area-inset-bottom));
@@ -156,6 +171,9 @@
   <button id="more" type="button" aria-label="Pause and choose a lesson">⋯</button>
   <p id="hint" aria-live="polite"></p>
   <div id="bar"><i></i></div>
+  <button id="pause" type="button" data-key="P" hidden>
+    <svg viewBox="0 0 12 12" aria-hidden="true"><path class="bars" d="M2 1h3v10H2zM7 1h3v10H7z"/><path class="play" d="M2.5 .8v10.4L11 6z"/></svg><span id="pausing">Pause</span>
+  </button>
 </section>
 <p id="walk"><b>Walk:</b> hold the mouse, or arrow keys</p>
 <div id="controls">
@@ -190,9 +208,9 @@
   <button id="card-go" type="button">Start</button>
 </div></div>
 <!-- Raise v with each release, so phones do not mix new and cached files. -->
-<script src="sim.js?v=15"></script>
-<script src="training.js?v=15"></script>
-<script src="level2.js?v=15"></script>
-<script src="game.js?v=15"></script>
+<script src="sim.js?v=16"></script>
+<script src="training.js?v=16"></script>
+<script src="level2.js?v=16"></script>
+<script src="game.js?v=16"></script>
 </body>
 </html>
