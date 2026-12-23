@@ -67,7 +67,19 @@
   #pause svg { width: 15px; height: 15px; fill: currentColor; }
   #pause .play, .paused #pause .bars { display: none; } .paused #pause .play { display: inline; }
   .paused #pause { background: #f3e3a8; border-color: #f3e3a8; color: #26301c; }
-  .paused #controls, .paused #words, .paused #walk { opacity: .35; }
+  .paused #controls, .paused #words, .paused #walk { opacity: .35; pointer-events: none; }
+  .paused canvas { cursor: crosshair; }
+  /* The pens, the eraser and Clear, beside the button (or under it, on a wide screen). */
+  #draw { position: absolute; top: calc(100% + 10px); left: 0; display: flex; gap: 5px; pointer-events: auto; }
+  #draw[hidden] { display: none; }
+  .wide #draw { top: calc(100% + 64px); }
+  .wide.paused #stick { visibility: hidden; }
+  #draw button { display: grid; place-items: center; box-sizing: border-box; width: 44px; height: 44px; border: 2px solid #fbf8ec66; border-radius: 22px; background: #26301cee; }
+  #draw i { width: 20px; height: 20px; border: 2px solid #fff; border-radius: 50%; }
+  #draw svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  #draw [aria-pressed=true] { background: #fbf8ec; border-color: #f3e3a8; color: #26301c; }
+  #draw #clear { width: auto; padding: 0 13px; font-size: 15px; } #draw #clear:disabled { color: #fbf8ec70; cursor: default; }
+  @media (max-width: 345px) { #draw { top: calc(100% + 64px); } }
   html:not(.touch) #pause::after { display: block; margin: 0; }
   html:not(.touch).paused #pause::after { color: #26301c; background: #26301c22; }
   @media (hover: hover) { html:not(.paused) #pause:hover { border-color: #fff; background: #3b4a2b; } }
@@ -174,6 +186,14 @@
   <button id="pause" type="button" data-key="P" hidden>
     <svg viewBox="0 0 12 12" aria-hidden="true"><path class="bars" d="M2 1h3v10H2zM7 1h3v10H7z"/><path class="play" d="M2.5 .8v10.4L11 6z"/></svg><span id="pausing">Pause</span>
   </button>
+  <div id="draw" role="group" aria-label="Draw on the ground" hidden>
+    <button type="button" data-tool="blue" aria-label="Blue pen" aria-pressed="true"><i style="background: #1f6bff"></i></button>
+    <button type="button" data-tool="red" aria-label="Red pen" aria-pressed="false"><i style="background: #e3312b"></i></button>
+    <button type="button" data-tool="erase" aria-label="Eraser" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h11M5.2 14.2l8.6-8.6a2 2 0 0 1 2.8 0l3.3 3.3a2 2 0 0 1 0 2.8L11.600 20H8.500l-3.300-3.300a1.800 1.800 0 0 1 0-2.500zM9.500 9.900l6.100 6.100"/></svg>
+    </button>
+    <button id="clear" type="button" disabled>Clear</button>
+  </div>
 </section>
 <p id="walk"><b>Walk:</b> hold the mouse, or arrow keys</p>
 <div id="controls">
@@ -208,9 +228,9 @@
   <button id="card-go" type="button">Start</button>
 </div></div>
 <!-- Raise v with each release, so phones do not mix new and cached files. -->
-<script src="sim.js?v=16"></script>
-<script src="training.js?v=16"></script>
-<script src="level2.js?v=16"></script>
-<script src="game.js?v=16"></script>
+<script src="sim.js?v=17"></script>
+<script src="training.js?v=17"></script>
+<script src="level2.js?v=17"></script>
+<script src="game.js?v=17"></script>
 </body>
 </html>

@@ -20,15 +20,15 @@
   let askable = 0;
   const jump = (step) => {
     const same = step === world.lesson.step;
-    T.goTo(world, step); eye = null; fit(); el('menu').hidden = true; pause(false);
+    T.goTo(world, step); eye = null; fit(); el('menu').hidden = true; pause(false); ink.length = 0;
     if (same) closeCard(); else openCard(world.lesson.step);
   };
   // In free practice an instructor can stop everything where it is, guide lines and all, and explain.
   let paused = false;
   function pause(on) {
-    paused = on && !!T.LESSONS[world.lesson.step].free;
+    paused = on && !!T.LESSONS[world.lesson.step].free; pen.id = null; letGo();
     document.documentElement.classList.toggle('paused', paused);
-    el('pausing').textContent = paused ? 'Resume' : 'Pause';
+    el('pausing').textContent = paused ? 'Resume' : 'Pause'; el('draw').hidden = !paused; pick(pen.color);
   }
   const again = () => jump(T.LESSONS[world.lesson.step].free ? 0 : world.lesson.step);
   const dust = [];
@@ -86,6 +86,68 @@
     y: clamp(down('ArrowDown') - down('ArrowUp') + stick.y + mouse.pull().y, -1, 1),
     whip: whipKey || performance.now() - pressedAt.w < MIN_TAP,
   });
+
+  // ---------- drawing, while paused ----------
+  // Lines lie on the ground, in metres, so they keep their place when the picture moves. They stay when
+  // the work goes on, to see whether the dog follows them.
+  const INK = { blue: '#1f6bff', red: '#e3312b' };
+  const ink = [], pen = { tool: 'blue', color: 'blue', id: null, line: null };      // ink: { color, points: [[x, y], ...] }
+  const onGround = (e) => [(e.clientX * dpr - ox) / scale, (e.clientY * dpr - oy) / scale];
+  function mark(e) {
+    const [x, y] = onGround(e), px = dpr / scale;                      // px: one page pixel in metres
+    if (pen.tool !== 'erase') {
+      const [lx, ly] = pen.line.points.at(-1);
+      if (Math.hypot(x - lx, y - ly) > 2 * px) pen.line.points.push([x, y]);
+      return;
+    }
+    // The eraser takes a whole line, wherever it touches it: from the last place to this one, in small steps.
+    const reach = (e.pointerType === 'mouse' ? 10 : 18) * px, [ax, ay] = pen.last, n = Math.ceil(Math.hypot(x - ax, y - ay) / reach) || 1;
+    for (let i = 1; i <= n; i++) {
+      const qx = ax + ((x - ax) * i) / n, qy = ay + ((y - ay) * i) / n;
+      for (let k = ink.length - 1; k >= 0; k--) if (ink[k].points.some((b, j, all) => away(qx, qy, all[j - 1] || b, b) < reach)) ink.splice(k, 1);
+    }
+    pen.last = [x, y];
+  }
+  // From a point to the piece of line between a and b.
+  function away(x, y, [ax, ay], [bx, by]) {
+    const dx = bx - ax, dy = by - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1));
+    return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+  }
+  // These come first on the canvas, so a finger that draws never walks the handler.
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!paused) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (pen.id !== null || e.button > 0) return;
+    pen.id = e.pointerId; canvas.setPointerCapture(e.pointerId);
+    if (pen.tool === 'erase') pen.last = onGround(e);
+    else ink.push(pen.line = { color: INK[pen.tool], points: [onGround(e)] });
+    mark(e);
+  });
+  canvas.addEventListener('pointermove', (e) => { if (paused && e.pointerId === pen.id) (e.getCoalescedEvents?.() || [e]).concat(e).forEach(mark); });
+  for (const type of ['pointerup', 'pointercancel']) {
+    canvas.addEventListener(type, (e) => { if (e.pointerId === pen.id) pen.id = null; });
+  }
+  const pick = (tool) => {
+    pen.tool = tool; if (tool !== 'erase') pen.color = tool;
+    document.querySelectorAll('#draw [data-tool]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tool === tool));
+  };
+  function drawInk() {
+    const px = dpr / scale;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const { color, points } of ink) {
+      const [x, y] = points[0];
+      if (points.length < 2) { blob(ctx, x, y, 8 * px, 8 * px, 0, '#ffffff'); blob(ctx, x, y, 6 * px, 6 * px, 0, color); continue; }      // a tap leaves a dot
+      ctx.beginPath(); ctx.moveTo(x, y);
+      for (let i = 1; i < points.length - 1; i++) {
+        const [ax, ay] = points[i], [bx, by] = points[i + 1];
+        ctx.quadraticCurveTo(ax, ay, (ax + bx) / 2, (ay + by) / 2);
+      }
+      ctx.lineTo(...points.at(-1));
+      for (const [style, width] of [['#ffffff', 8], [color, 5]]) {
+        ctx.strokeStyle = style; ctx.lineWidth = width * px; ctx.stroke();
+      }
+    }
+  }
 
   // ---------- mouse ----------
   // Hold the button down and he walks to the pointer, slowing down as he gets there.
@@ -177,6 +239,8 @@
   button(el('whip'), () => { whipKey = true; pressedAt.w = performance.now(); }, () => { whipKey = false; });
 
   button(el('pause'), () => pause(!paused));
+  document.querySelectorAll('#draw [data-tool]').forEach((b) => button(b, () => pick(b.dataset.tool)));
+  button(el('clear'), () => { ink.length = 0; pick(pen.color); });
 
   // The menu pauses the game, so the dog does not run on while you read.
   const menu = el('menu');
@@ -994,6 +1058,7 @@
     const ask = T.canAsk(world);
     if (shown.ask !== ask) { shown.ask = ask; if (ask) askable = performance.now(); el('controls').classList.toggle('ask', ask); }
     if (shown.free !== !!L.free) { shown.free = !!L.free; el('pause').hidden = !L.free; document.documentElement.classList.toggle('free', !!L.free); }
+    if (shown.ink !== ink.length) { shown.ink = ink.length; el('clear').disabled = !ink.length; }
     put('again', L.free ? 'New session' : 'Repeat lesson');
     put('hint', world.advice.text || T.hint(world));
     el('bar').className = L.laps || L.progress ? '' : 'off';
@@ -1084,7 +1149,8 @@
     if (!two() || home.scale >= SMALL * dpr || calm.matches) {
       ({ scale, ox, oy } = home); cam = null; return weigh();
     }
-    const [x0, y0, x1, y1] = home.free, plan = world.plan || {}, c = world.zone.c, ring = LevelTwo.WORK + 1.5;
+    const [x0, top, x1, y1] = home.free, y0 = top + (T.LESSONS[world.lesson.step].free && top ? 56 * dpr : 0);      // the pause button
+    const plan = world.plan || {}, c = world.zone.c, ring = LevelTwo.WORK + 1.5;
     let l = c.x - ring, r = c.x + ring, t = c.y - ring, b = c.y + ring;
     const keep = (o, m) => { if (o) { l = Math.min(l, o.x - m); r = Math.max(r, o.x + m); t = Math.min(t, o.y - m); b = Math.max(b, o.y + m); } };
     movers().forEach((o) => keep(o, 1.5)); keep(plan.go, 1.5); keep(plan.mark, 1.5);
@@ -1121,6 +1187,7 @@
     useWorld(ctx);
     drawFence(false);
     drawGuides(dt);
+    drawInk();
     drawDust(dt);
     const cast = world.sheep.map((s, i) => ({ at: s, go: () => drawSheep(s, i) }));
     cast.push({ at: world.dog, go: () => drawDog(world.dog) });
